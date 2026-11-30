@@ -35,7 +35,7 @@ class ConflictResolverTest {
     void manualUserEditIsDetectedAndProtected() {
         KeybindState state = new KeybindState();
         KeyCombo keyR = KeyCombo.keyboard(82, KeyModifierKind.NONE);
-        KeyCombo keyG = KeyCombo.keyboard(71, KeyModifierKind.NONE);
+        KeyCombo keyJ = KeyCombo.keyboard(74, KeyModifierKind.NONE);
 
         List<KeyEntry> firstLaunch = List.of(
                 new KeyEntry("key.moda.open", "cat.a", keyR, keyR, ConflictScope.UNIVERSAL, false),
@@ -44,11 +44,12 @@ class ConflictResolverTest {
         var r1 = ConflictResolver.resolve(firstLaunch, state);
         assertEquals(1, r1.assignments().size());
         assertEquals("key.modb.open", r1.assignments().get(0).keyId());
+        assertNotEquals(keyJ, r1.assignments().get(0).assigned());
 
         List<KeyEntry> secondLaunch = List.of(
                 new KeyEntry("key.moda.open", "cat.a", keyR, keyR, ConflictScope.UNIVERSAL, false),
-                new KeyEntry("key.modb.open", "cat.b", keyG, keyR, ConflictScope.UNIVERSAL, false),
-                new KeyEntry("key.modc.open", "cat.c", keyG, keyG, ConflictScope.UNIVERSAL, false)
+                new KeyEntry("key.modb.open", "cat.b", keyJ, keyR, ConflictScope.UNIVERSAL, false),
+                new KeyEntry("key.modc.open", "cat.c", keyJ, keyJ, ConflictScope.UNIVERSAL, false)
         );
         var r2 = ConflictResolver.resolve(secondLaunch, state);
 

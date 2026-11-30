@@ -1,0 +1,63 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.78'
+}
+
+def rootProps = new Properties()
+file('../gradle.properties').withInputStream { rootProps.load(it) }
+
+def resolvedVersion = project.findProperty('mod_version') ?: rootProps.getProperty('mod_version')
+version = resolvedVersion
+group = rootProps.getProperty('maven_group')
+
+base {
+    archivesName = "${rootProps.getProperty('mod_name')}-mc1.20.1-forge"
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir '../core/src/main/java'
+        }
+    }
+}
+
+legacyForge {
+    version = '1.20.1-47.3.0'
+
+    mods {
+        keycleaner {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+processResources {
+    def props = [
+            mod_id         : rootProps.getProperty('mod_id'),
+            mod_name       : rootProps.getProperty('mod_name'),
+            mod_version    : resolvedVersion,
+            mod_author     : rootProps.getProperty('mod_author'),
+            mod_license    : rootProps.getProperty('mod_license'),
+            mod_description: rootProps.getProperty('mod_description')
+    ]
+    inputs.properties props
+    filesMatching('META-INF/mods.toml') {
+        expand props
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}

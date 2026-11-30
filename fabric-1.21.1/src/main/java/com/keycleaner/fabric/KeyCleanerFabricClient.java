@@ -1,0 +1,193 @@
+package com.keycleaner.fabric;
+
+import com.keycleaner.core.ConflictResolver;
+import com.keycleaner.core.ConflictScope;
+import com.keycleaner.core.KeyCleanerService;
+import com.keycleaner.core.KeyCombo;
+import com.keycleaner.core.KeyEntry;
+import com.keycleaner.core.KeyModifierKind;
+import com.keycleaner.core.KeybindPlatform;
+import com.keycleaner.core.KeybindState;
+import com.keycleaner.core.VanillaKeys;
+import com.keycleaner.fabric.mixin.KeyMappingAccessor;
+import com.keycleaner.fabric.mixin.OptionsSubScreenAccessor;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import net.minecraft.network.chat.Component;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class KeyCleanerFabricClient implements ClientModInitializer {
+    private static final Logger LOGGER = LoggerFactory.getLogger("KeyCleaner");
+    private static final AtomicBoolean STARTUP_DONE = new AtomicBoolean(false);
+    private static volatile boolean initialized = false;
+    private static Component pendingButtonLabel = null;
+    private static final KeybindPlatform PLATFORM = new FabricPlatform();
+
+    @Override
+    public void onInitializeClient() {
+        LOGGER.info("[KeyCleaner] Loaded (Fabric 1.21.x, zero extra dependencies)");
+    }
+
+    public static void onClientTick(Minecraft mc) {
+        if (STARTUP_DONE.get() || mc.options == null) {
+            return;
+        }
+        if (STARTUP_DONE.compareAndSet(false, true)) {
+            hydrateStoredModifiers(mc);
+            initialized = true;
+            KeyCleanerService.runOnStartup(PLATFORM);
+        }
+    }
+
+    public static Button createCleanButton(KeyBindsScreen screen, int screenWidth) {
+        Component label = pendingButtonLabel != null
+                ? pendingButtonLabel
+                : Component.translatable("keycleaner.button.clean");
+        pendingButtonLabel = null;
+
+        return Button.builder(label, btn -> {
+            var result = KeyCleanerService.runManually(PLATFORM);
+            int count = result.assignments().size();
+            pendingButtonLabel = count > 0
+                    ? Component.translatable("keycleaner.button.cleaned", count)
+                    : Component.translatable("keycleaner.button.no_conflicts");
+            Minecraft mc = Minecraft.getInstance();
+            Screen parent = ((OptionsSubScreenAccessor) screen).keycleaner$getLastScreen();
+            mc.setScreen(new KeyBindsScreen(parent, mc.options));
+        }).bounds(screenWidth - 110, 6, 104, 20).build();
+    }
+
+    public static boolean isInitialized() {
+        return initialized;
+    }
+
+    public static void onManualRebind(KeyMapping mapping) {
+        FabricModifierStore.clear(mapping.getName());
+        if (VanillaKeys.isVanilla(mapping.getName())) {
+            return;
+        }
+        KeybindState state = KeyCleanerService.loadStateSafe(PLATFORM);
+        state.markUserLocked(mapping.getName());
+        try {
+            state.save(PLATFORM.getConfigDir());
+        } catch (IOException e) {
+            LOGGER.warn("[KeyCleaner] Failed to persist manual rebind lock", e);
+        }
+    }
+
+    private static void hydrateStoredModifiers(Minecraft client) {
+        KeybindState state = KeyCleanerService.loadStateSafe(PLATFORM);
+        Map<String, KeyCombo> managed = state.allManagedCombos();
+        if (managed.isEmpty()) {
+            return;
+        }
+        for (KeyMapping mapping : client.options.keyMappings) {
+            KeyCombo saved = managed.get(mapping.getName());
+            if (saved == null || saved.modifier() == KeyModifierKind.NONE) {
+                continue;
+            }
+            InputConstants.Key actualKey = ((KeyMappingAccessor) mapping).keycleaner$getKey();
+            KeyCombo actualBase = toCombo(actualKey, KeyModifierKind.NONE);
+            if (actualBase.isMouse() == saved.isMouse() && actualBase.keyCode() == saved.keyCode()) {
+                FabricModifierStore.set(mapping.getName(), saved.modifier());
+            }
+        }
+    }
+
+    private static KeyCombo toCombo(InputConstants.Key key, KeyModifierKind modifier) {
+        if (key == null || key.equals(InputConstants.UNKNOWN)) {
+            return KeyCombo.UNBOUND;
+        }
+        if (key.getType() == InputConstants.Type.MOUSE) {
+            return KeyCombo.mouse(key.getValue(), modifier);
+        }
+        return KeyCombo.keyboard(key.getValue(), modifier);
+    }
+
+    private static InputConstants.Key toInputKey(KeyCombo combo) {
+        if (combo == null || combo.isUnbound()) {
+            return InputConstants.UNKNOWN;
+        }
+        return combo.isMouse()
+                ? InputConstants.Type.MOUSE.getOrCreate(combo.keyCode())
+                : InputConstants.Type.KEYSYM.getOrCreate(combo.keyCode());
+    }
+
+    private static final class FabricPlatform implements KeybindPlatform {
+        @Override
+        public List<KeyEntry> readAllBindings() {
+            Minecraft mc = Minecraft.getInstance();
+            KeyMapping[] mappings = mc.options.keyMappings;
+            List<KeyEntry> entries = new ArrayList<>(mappings.length);
+            for (KeyMapping mapping : mappings) {
+                InputConstants.Key currentKey = ((KeyMappingAccessor) mapping).keycleaner$getKey();
+                KeyCombo current = toCombo(currentKey, FabricModifierStore.get(mapping));
+                KeyCombo def = toCombo(mapping.getDefaultKey(), KeyModifierKind.NONE);
+                entries.add(new KeyEntry(
+                        mapping.getName(),
+                        mapping.getCategory(),
+                        current,
+                        def,
+                        ConflictScope.UNIVERSAL,
+                        VanillaKeys.isVanilla(mapping.getName())
+                ));
+            }
+            return entries;
+        }
+
+        @Override
+        public void applyAssignments(List<ConflictResolver.Assignment> assignments) {
+            Minecraft mc = Minecraft.getInstance();
+            Map<String, KeyMapping> byId = new HashMap<>();
+            for (KeyMapping mapping : mc.options.keyMappings) {
+                byId.put(mapping.getName(), mapping);
+            }
+
+            FabricModifierStore.setApplyingBatch(true);
+            try {
+                for (ConflictResolver.Assignment assignment : assignments) {
+                    KeyMapping mapping = byId.get(assignment.keyId());
+                    if (mapping == null) {
+                        continue;
+                    }
+                    mapping.setKey(toInputKey(assignment.assigned()));
+                    FabricModifierStore.set(assignment.keyId(), assignment.assigned().modifier());
+                }
+                KeyMapping.resetMapping();
+                mc.options.save();
+            } finally {
+                FabricModifierStore.setApplyingBatch(false);
+            }
+        }
+
+        @Override
+        public Path getConfigDir() {
+            return FabricLoader.getInstance().getConfigDir();
+        }
+
+        @Override
+        public void logInfo(String message) {
+            LOGGER.info(message);
+        }
+
+        @Override
+        public void logWarn(String message, Throwable error) {
+            LOGGER.warn(message, error);
+        }
+    }
+}

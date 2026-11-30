@@ -1,0 +1,82 @@
+package com.keycleaner.core;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Resolves colliding keybinds across mixed mods while preserving vanilla and user-edited keys.
+ */
+public final class ConflictResolver {
+
+    public record Assignment(String keyId, KeyCombo previous, KeyCombo assigned) {}
+
+    public record ResolutionResult(List<Assignment> assignments, int protectedConflicts) {}
+
+    private ConflictResolver() {}
+
+    public static ResolutionResult resolve(List<KeyEntry> entries, KeybindState state) {
+        for (KeyEntry entry : entries) {
+            if (entry.vanilla()) {
+                continue;
+            }
+            KeyCombo managed = state.getManaged(entry.id());
+            if (managed != null) {
+                if (!entry.current().equals(managed)) {
+                    state.markUserLocked(entry.id());
+                }
+            } else if (!state.isUserLocked(entry.id())
+                    && !entry.current().equals(entry.defaultCombo())) {
+                state.markUserLocked(entry.id());
+            }
+        }
+
+        List<KeyEntry> ordered = new ArrayList<>(entries);
+        ordered.sort(Comparator
+                .comparingInt((KeyEntry e) -> priorityRank(e, state))
+                .thenComparing(KeyEntry::category)
+                .thenComparing(KeyEntry::id));
+
+        List<KeyPool.OccupiedSlot> occupied = new ArrayList<>(ordered.size());
+        List<Assignment> assignments = new ArrayList<>();
+        int protectedConflicts = 0;
+
+        for (KeyEntry entry : ordered) {
+            KeyCombo current = entry.current();
+            if (current.isUnbound()) {
+                continue;
+            }
+
+            if (KeyPool.isFree(current, entry.scope(), occupied)) {
+                occupied.add(new KeyPool.OccupiedSlot(current, entry.scope()));
+                continue;
+            }
+
+            if (entry.vanilla() || state.isUserLocked(entry.id())) {
+                occupied.add(new KeyPool.OccupiedSlot(current, entry.scope()));
+                protectedConflicts++;
+                continue;
+            }
+
+            KeyCombo replacement = KeyPool.findFreeCombo(entry.defaultCombo(), entry.scope(), occupied);
+            assignments.add(new Assignment(entry.id(), current, replacement));
+            state.putManaged(entry.id(), replacement);
+            if (!replacement.isUnbound()) {
+                occupied.add(new KeyPool.OccupiedSlot(replacement, entry.scope()));
+            }
+        }
+
+        for (KeyEntry entry : entries) {
+            state.markSeen(entry.id());
+        }
+
+        return new ResolutionResult(assignments, protectedConflicts);
+    }
+
+    private static int priorityRank(KeyEntry entry, KeybindState state) {
+        if (entry.vanilla()) return 0;
+        if (state.isUserLocked(entry.id())) return 1;
+        if (state.isSeen(entry.id())) return 2;
+        return 3;
+    }
+}

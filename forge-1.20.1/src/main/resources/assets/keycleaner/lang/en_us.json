@@ -1,0 +1,5 @@
+{
+  "keycleaner.button.clean": "Clean Keys",
+  "keycleaner.button.cleaned": "Cleaned %s Keys",
+  "keycleaner.button.no_conflicts": "No Conflicts"
+}

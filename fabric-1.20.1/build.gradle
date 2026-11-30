@@ -1,0 +1,58 @@
+plugins {
+    id 'fabric-loom' version '1.9.2'
+}
+
+def rootProps = new Properties()
+file('../gradle.properties').withInputStream { rootProps.load(it) }
+
+def resolvedVersion = project.findProperty('mod_version') ?: rootProps.getProperty('mod_version')
+version = resolvedVersion
+group = rootProps.getProperty('maven_group')
+
+base {
+    archivesName = "${rootProps.getProperty('mod_name')}-mc1.20.1-fabric"
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir '../core/src/main/java'
+        }
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.20.1'
+    mappings loom.officialMojangMappings()
+    modImplementation 'net.fabricmc:fabric-loader:0.16.9'
+}
+
+processResources {
+    def props = [
+            mod_id         : rootProps.getProperty('mod_id'),
+            mod_name       : rootProps.getProperty('mod_name'),
+            mod_version    : resolvedVersion,
+            mod_author     : rootProps.getProperty('mod_author'),
+            mod_license    : rootProps.getProperty('mod_license'),
+            mod_description: rootProps.getProperty('mod_description')
+    ]
+    inputs.properties props
+    filesMatching('fabric.mod.json') {
+        expand props
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}

@@ -7,13 +7,8 @@
   "authors": ["${mod_author}"],
   "license": "${mod_license}",
   "environment": "client",
-  "entrypoints": {
-    "client": [
-      "com.keycleaner.fabric.KeyCleanerFabricClient"
-    ]
-  },
   "mixins": [
-    "keycleaner.mixins.json"
+    "keycleaner-121.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=0.16.0",

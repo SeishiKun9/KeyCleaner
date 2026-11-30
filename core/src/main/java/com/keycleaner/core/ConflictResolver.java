@@ -77,6 +77,7 @@ public final class ConflictResolver {
         if (entry.vanilla()) return 0;
         if (state.isUserLocked(entry.id())) return 1;
         if (state.isSeen(entry.id())) return 2;
-        return 3;
+        if (FamousMods.isFamousModKey(entry.id(), entry.category())) return 3;
+        return 4;
     }
 }

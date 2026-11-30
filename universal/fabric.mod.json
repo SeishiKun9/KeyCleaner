@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${mod_version}",
+  "name": "${mod_name}",
+  "description": "${mod_description}",
+  "authors": ["${mod_author}"],
+  "license": "${mod_license}",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.keycleaner.fabric.KeyCleanerFabricBootstrap"
+    ]
+  },
+  "mixins": [
+    "keycleaner-120.mixins.json",
+    "keycleaner-121.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": ">=1.20 <1.22",
+    "java": ">=17"
+  },
+  "suggests": {
+    "controlling": "*",
+    "roughlyenoughitems": "*",
+    "emi": "*",
+    "jei": "*",
+    "xaerominimap": "*",
+    "xaeroworldmap": "*",
+    "journeymap": "*",
+    "modmenu": "*",
+    "trinkets": "*",
+    "jade": "*",
+    "sodium": "*",
+    "iris": "*",
+    "litematica": "*",
+    "voicechat": "*",
+    "cloth-config": "*"
+  }
+}

@@ -19,6 +19,12 @@ java {
     }
 }
 
+loom {
+    mixin {
+        defaultRefmapName = 'keycleaner-121-refmap.json'
+    }
+}
+
 sourceSets {
     main {
         java {

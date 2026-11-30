@@ -125,6 +125,27 @@ class ConflictResolverTest {
     }
 
     @Test
+    void famousModsKeepDefaultKeyOverUnknownNewCollision() {
+        KeybindState state = new KeybindState();
+        KeyCombo keyM = KeyCombo.keyboard(77, KeyModifierKind.NONE);
+
+        var result = ConflictResolver.resolve(List.of(
+                new KeyEntry("key.aaa_smallmod.menu", "cat.aaa", keyM, keyM, ConflictScope.UNIVERSAL, false),
+                new KeyEntry("key.journeymap.map", "key.categories.journeymap", keyM, keyM, ConflictScope.UNIVERSAL, false)
+        ), state);
+
+        assertEquals(1, result.assignments().size());
+        assertEquals("key.aaa_smallmod.menu", result.assignments().get(0).keyId());
+    }
+
+    @Test
+    void famousGuiKeysAreDetectedForFabricScopeFallback() {
+        assertTrue(FamousMods.isFamousGuiKey("key.jei.showRecipe"));
+        assertTrue(FamousMods.isFamousGuiKey("key.emi.view_recipes"));
+        assertFalse(FamousMods.isFamousGuiKey("key.journeymap.map"));
+    }
+
+    @Test
     void statePersistsAndRecoversFromCorruptJson(@TempDir Path tempDir) throws Exception {
         KeybindState state = new KeybindState();
         state.putManaged("key.mod.a", KeyCombo.keyboard(82, KeyModifierKind.ALT));

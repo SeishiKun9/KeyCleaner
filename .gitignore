@@ -5,6 +5,8 @@ build/
 */run/
 dist/
 graphify-out/
+__pycache__/
+*.pyc
 out/
 .idea/
 *.iml

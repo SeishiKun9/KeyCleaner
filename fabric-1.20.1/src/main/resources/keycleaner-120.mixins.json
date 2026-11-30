@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.keycleaner.fabric120.mixin",
+  "plugin": "com.keycleaner.fabric.KeyCleanerMixinPlugin",
+  "refmap": "keycleaner-120-refmap.json",
+  "compatibilityLevel": "JAVA_17",
+  "client": [
+    "KeyBindsScreenMixin",
+    "KeyMappingAccessor",
+    "KeyMappingMixin",
+    "MinecraftMixin",
+    "OptionsSubScreenAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

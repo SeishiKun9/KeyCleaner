@@ -85,7 +85,7 @@ jobs:
           chmod +x gradlew
           ./gradlew -p "${{ matrix.target }}" build -Pmod_version="${{ needs.prepare-and-test.outputs.version }}" --no-daemon
 
-      - name: Collect standalone JAR
+      - name: Collect module JAR
         run: |
           mkdir -p dist
           find "${{ matrix.target }}/build/libs" -maxdepth 1 -name 'KeyCleaner-*.jar' \
@@ -95,42 +95,47 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: jar-${{ matrix.target }}
+          name: module-${{ matrix.target }}
           path: dist/*.jar
+          retention-days: 1
 
-  publish-release:
+  merge-and-release:
     needs: [prepare-and-test, build-mods]
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
-          pattern: jar-*
-          path: release-files
+          pattern: module-*
+          path: module-jars
           merge-multiple: true
 
-      - name: List release files
-        run: ls -lh release-files/
+      - name: Build single universal JAR
+        run: |
+          python3 universal/merge.py \
+            --jars-dir module-jars \
+            --version "${{ needs.prepare-and-test.outputs.version }}" \
+            --output "release/KeyCleaner-${{ needs.prepare-and-test.outputs.version }}.jar"
+          ls -lh release/
 
-      - name: Create GitHub Release
+      - name: Publish 1-file GitHub Release
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          JAR_FILE="release/KeyCleaner-${{ needs.prepare-and-test.outputs.version }}.jar"
           cat <<'EOF' > release-notes.md
-          ### Quick Install (1 File Only — No Extra Dependencies)
+          ### 1-File Universal Download (No Extra Dependencies)
 
-          Download **only ONE `.jar` file** below matching your Minecraft version and mod loader, then drop it into your `.minecraft/mods/` folder:
+          Download the single **KeyCleaner `.jar`** file below and drop it into `.minecraft/mods/`.
 
-          | Minecraft Version | Mod Loader | File to Download |
-          | --- | --- | --- |
-          | **1.20 – 1.20.4** | Fabric | `KeyCleaner-mc1.20.1-fabric-*.jar` |
-          | **1.20.1** | Forge *(or 1.20.1 NeoForge)* | `KeyCleaner-mc1.20.1-forge-*.jar` |
-          | **1.20.4** | NeoForge | `KeyCleaner-mc1.20.4-neoforge-*.jar` |
-          | **1.21 – 1.21.1** | Fabric | `KeyCleaner-mc1.21.1-fabric-*.jar` |
-          | **1.21 – 1.21.1** | NeoForge | `KeyCleaner-mc1.21.1-neoforge-*.jar` |
-          | **1.21 – 1.21.1** | Forge | `KeyCleaner-mc1.21.1-forge-*.jar` |
+          **One file works everywhere:**
+          - **Fabric** `1.20 – 1.21.1` *(no Fabric API required)*
+          - **Forge** `1.20.1` & `1.21 – 1.21.1`
+          - **NeoForge** `1.20.1`, `1.20.4`, & `1.21 – 1.21.1`
 
-          No Fabric API, no library mods, and no setup required. Click **Clean Keys** in the Key Binds screen anytime to re-run manually.
+          Smooth optional compatibility built in for **Controlling**, **JEI**, **REI**, **EMI**, **JourneyMap**, **Xaero's Minimap/World Map**, **Create**, **Curios/Trinkets**, **Jade**, **Amecs**, **Mouse Tweaks**, and more.
           EOF
 
           EXTRA_FLAGS="--latest"
@@ -139,7 +144,7 @@ jobs:
           fi
 
           gh release create "${{ needs.prepare-and-test.outputs.tag }}" \
-            release-files/*.jar \
+            "$JAR_FILE" \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "${{ needs.prepare-and-test.outputs.title }}" \

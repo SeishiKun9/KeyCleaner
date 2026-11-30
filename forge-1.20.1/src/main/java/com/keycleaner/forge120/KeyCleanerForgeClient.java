@@ -1,0 +1,191 @@
+package com.keycleaner.forge120;
+
+import com.keycleaner.core.ConflictResolver;
+import com.keycleaner.core.ConflictScope;
+import com.keycleaner.core.KeyCleanerService;
+import com.keycleaner.core.KeyCombo;
+import com.keycleaner.core.KeyEntry;
+import com.keycleaner.core.KeyModifierKind;
+import com.keycleaner.core.KeybindPlatform;
+import com.keycleaner.core.VanillaKeys;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.client.settings.IKeyConflictContext;
+import net.minecraftforge.client.settings.KeyConflictContext;
+import net.minecraftforge.client.settings.KeyModifier;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.fml.loading.FMLPaths;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class KeyCleanerForgeClient {
+    private static final Logger LOGGER = LoggerFactory.getLogger("KeyCleaner");
+    private static final AtomicBoolean STARTUP_DONE = new AtomicBoolean(false);
+    private static final KeybindPlatform PLATFORM = new ForgePlatform();
+    private static Component pendingButtonLabel = null;
+    private static Screen lastParentScreen = null;
+
+    private KeyCleanerForgeClient() {}
+
+    public static void register() {
+        MinecraftForge.EVENT_BUS.addListener(KeyCleanerForgeClient::onClientTick);
+        MinecraftForge.EVENT_BUS.addListener(KeyCleanerForgeClient::onScreenInit);
+        LOGGER.info("[KeyCleaner] Loaded (Forge 1.20.1 universal)");
+    }
+
+    private static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || STARTUP_DONE.get()) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.options == null) {
+            return;
+        }
+        if (STARTUP_DONE.compareAndSet(false, true)) {
+            KeyCleanerService.runOnStartup(PLATFORM);
+        }
+    }
+
+    private static void onScreenInit(ScreenEvent.Init.Post event) {
+        if (!(event.getScreen() instanceof KeyBindsScreen screen)) {
+            lastParentScreen = event.getScreen();
+            pendingButtonLabel = null;
+            return;
+        }
+        Component label = pendingButtonLabel != null
+                ? pendingButtonLabel
+                : Component.translatable("keycleaner.button.clean");
+        pendingButtonLabel = null;
+
+        Button cleanButton = Button.builder(label, btn -> {
+            var result = KeyCleanerService.runManually(PLATFORM);
+            int count = result.assignments().size();
+            pendingButtonLabel = count > 0
+                    ? Component.translatable("keycleaner.button.cleaned", count)
+                    : Component.translatable("keycleaner.button.no_conflicts");
+            Minecraft mc = Minecraft.getInstance();
+            if (screen.getClass() == KeyBindsScreen.class) {
+                mc.setScreen(new KeyBindsScreen(lastParentScreen, mc.options));
+            } else {
+                btn.setMessage(pendingButtonLabel);
+                pendingButtonLabel = null;
+                screen.resize(mc, screen.width, screen.height);
+            }
+        }).bounds(screen.width - 110, 6, 104, 20).build();
+
+        event.addListener(cleanButton);
+    }
+
+    private static KeyModifierKind fromForgeModifier(KeyModifier modifier) {
+        if (modifier == null) return KeyModifierKind.NONE;
+        return switch (modifier) {
+            case ALT -> KeyModifierKind.ALT;
+            case CONTROL -> KeyModifierKind.CTRL;
+            case SHIFT -> KeyModifierKind.SHIFT;
+            case NONE -> KeyModifierKind.NONE;
+        };
+    }
+
+    private static KeyModifier toForgeModifier(KeyModifierKind kind) {
+        if (kind == null) return KeyModifier.NONE;
+        return switch (kind) {
+            case ALT -> KeyModifier.ALT;
+            case CTRL -> KeyModifier.CONTROL;
+            case SHIFT -> KeyModifier.SHIFT;
+            case NONE -> KeyModifier.NONE;
+        };
+    }
+
+    private static ConflictScope fromConflictContext(IKeyConflictContext context) {
+        if (context == KeyConflictContext.GUI) return ConflictScope.GUI;
+        if (context == KeyConflictContext.IN_GAME) return ConflictScope.IN_GAME;
+        return ConflictScope.UNIVERSAL;
+    }
+
+    private static KeyCombo toCombo(InputConstants.Key key, KeyModifier modifier) {
+        if (key == null || key.equals(InputConstants.UNKNOWN)) {
+            return KeyCombo.UNBOUND;
+        }
+        KeyModifierKind mod = fromForgeModifier(modifier);
+        return key.getType() == InputConstants.Type.MOUSE
+                ? KeyCombo.mouse(key.getValue(), mod)
+                : KeyCombo.keyboard(key.getValue(), mod);
+    }
+
+    private static InputConstants.Key toInputKey(KeyCombo combo) {
+        if (combo == null || combo.isUnbound()) {
+            return InputConstants.UNKNOWN;
+        }
+        return combo.isMouse()
+                ? InputConstants.Type.MOUSE.getOrCreate(combo.keyCode())
+                : InputConstants.Type.KEYSYM.getOrCreate(combo.keyCode());
+    }
+
+    private static final class ForgePlatform implements KeybindPlatform {
+        @Override
+        public List<KeyEntry> readAllBindings() {
+            Minecraft mc = Minecraft.getInstance();
+            KeyMapping[] mappings = mc.options.keyMappings;
+            List<KeyEntry> entries = new ArrayList<>(mappings.length);
+            for (KeyMapping mapping : mappings) {
+                entries.add(new KeyEntry(
+                        mapping.getName(),
+                        mapping.getCategory(),
+                        toCombo(mapping.getKey(), mapping.getKeyModifier()),
+                        toCombo(mapping.getDefaultKey(), mapping.getDefaultKeyModifier()),
+                        fromConflictContext(mapping.getKeyConflictContext()),
+                        VanillaKeys.isVanilla(mapping.getName())
+                ));
+            }
+            return entries;
+        }
+
+        @Override
+        public void applyAssignments(List<ConflictResolver.Assignment> assignments) {
+            Minecraft mc = Minecraft.getInstance();
+            Map<String, KeyMapping> byId = new HashMap<>();
+            for (KeyMapping mapping : mc.options.keyMappings) {
+                byId.put(mapping.getName(), mapping);
+            }
+            for (ConflictResolver.Assignment assignment : assignments) {
+                KeyMapping mapping = byId.get(assignment.keyId());
+                if (mapping == null) {
+                    continue;
+                }
+                KeyCombo target = assignment.assigned();
+                mapping.setKeyModifierAndCode(toForgeModifier(target.modifier()), toInputKey(target));
+            }
+            KeyMapping.resetMapping();
+            mc.options.save();
+        }
+
+        @Override
+        public Path getConfigDir() {
+            return FMLPaths.CONFIGDIR.get();
+        }
+
+        @Override
+        public void logInfo(String message) {
+            LOGGER.info(message);
+        }
+
+        @Override
+        public void logWarn(String message, Throwable error) {
+            LOGGER.warn(message, error);
+        }
+    }
+}

@@ -9,11 +9,11 @@
   "environment": "client",
   "entrypoints": {
     "client": [
-      "com.keycleaner.fabric.KeyCleanerFabricClient"
+      "com.keycleaner.fabric.KeyCleanerFabricBootstrap"
     ]
   },
   "mixins": [
-    "keycleaner.mixins.json"
+    "keycleaner-120.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=0.15.0",

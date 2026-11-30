@@ -83,7 +83,13 @@ jobs:
       - name: Build ${{ matrix.target }}
         run: |
           chmod +x gradlew
-          ./gradlew -p "${{ matrix.target }}" build -Pmod_version="${{ needs.prepare-and-test.outputs.version }}" --no-daemon
+          if ! ./gradlew -p "${{ matrix.target }}" build -Pmod_version="${{ needs.prepare-and-test.outputs.version }}" --no-daemon > build.log 2>&1; then
+            cat build.log
+            ERR=$(tail -n 25 build.log | tr '\r\n' ' ')
+            echo "::error title=Build ${{ matrix.target }} failed::${ERR}"
+            exit 1
+          fi
+          tail -n 20 build.log
 
       - name: Collect module JAR
         run: |
@@ -113,10 +119,16 @@ jobs:
 
       - name: Build single universal JAR
         run: |
-          python3 universal/merge.py \
+          if ! python3 universal/merge.py \
             --jars-dir module-jars \
             --version "${{ needs.prepare-and-test.outputs.version }}" \
-            --output "release/KeyCleaner-${{ needs.prepare-and-test.outputs.version }}.jar"
+            --output "release/KeyCleaner-${{ needs.prepare-and-test.outputs.version }}.jar" > merge.log 2>&1; then
+            cat merge.log
+            ERR=$(tail -n 25 merge.log | tr '\r\n' ' ')
+            echo "::error title=Universal merge failed::${ERR}"
+            exit 1
+          fi
+          cat merge.log
           ls -lh release/
 
       - name: Publish 1-file GitHub Release

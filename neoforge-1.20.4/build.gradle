@@ -29,7 +29,7 @@ sourceSets {
 }
 
 neoForge {
-    version = '20.4.237'
+    version = '20.4.251'
 
     mods {
         keycleaner {

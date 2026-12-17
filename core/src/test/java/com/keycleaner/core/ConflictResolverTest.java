@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -161,8 +162,13 @@ class ConflictResolverTest {
             assertFalse(a.assigned().isUnbound());
             if (a.assigned().modifier() == KeyModifierKind.CTRL) {
                 int code = a.assigned().keyCode();
-                assertFalse(code == 67 || code == 86 || code == 88 || code == 90,
-                        "Should not assign Ctrl+C/V/X/Z: " + a.assigned());
+                assertFalse(code == 67 || code == 86 || code == 88 || code == 89 || code == 90,
+                        "Should not assign Ctrl+C/V/X/Y/Z: " + a.assigned());
+            }
+            if (a.assigned().modifier() != KeyModifierKind.NONE) {
+                int code = a.assigned().keyCode();
+                assertFalse(code == 96 || code == 260 || code == 261,
+                        "Should not assign modifier with Grave/Insert/Delete: " + a.assigned());
             }
             assertNull(finalMap.put(a.assigned(), a.keyId()), "Duplicate assigned combo: " + a.assigned());
         }
@@ -267,5 +273,56 @@ class ConflictResolverTest {
 
         Files.writeString(tempDir.resolve(KeybindState.FILE_NAME), "{not-valid-json");
         assertThrows(Exception.class, () -> KeybindState.load(tempDir));
+    }
+
+    @Test
+    void resetAllAfterUnbindUnlocksAndResolvesConflictsAgain() {
+        KeybindState state = new KeybindState();
+        KeyCombo keyR = KeyCombo.keyboard(82, KeyModifierKind.NONE);
+        List<KeyEntry> collidingDefaults = List.of(
+                new KeyEntry("key.moda.open", "cat.a", keyR, keyR, ConflictScope.UNIVERSAL, false),
+                new KeyEntry("key.modb.open", "cat.b", keyR, keyR, ConflictScope.UNIVERSAL, false)
+        );
+
+        var unbound = ConflictResolver.unbindNonVanilla(collidingDefaults, state);
+        assertEquals(2, unbound.size());
+        assertTrue(state.isUserLocked("key.moda.open"));
+        assertTrue(state.isUserLocked("key.modb.open"));
+
+        // Simulates clicking Reset All on Forge/NeoForge where keys return to defaults without a setKey hook.
+        var resolved = ConflictResolver.resolve(collidingDefaults, state);
+        assertEquals(1, resolved.assignments().size());
+        assertEquals("key.modb.open", resolved.assignments().get(0).keyId());
+        assertFalse(state.isUserLocked("key.moda.open"));
+        assertFalse(state.isUserLocked("key.modb.open"));
+    }
+
+    @Test
+    void negativeKeyCodesNormalizeToCanonicalUnbound() {
+        KeyCombo negMouse = new KeyCombo(KeyCombo.KeyType.MOUSE, -1, KeyModifierKind.ALT);
+        KeyCombo negScan = new KeyCombo(KeyCombo.KeyType.SCANCODE, -5, KeyModifierKind.CTRL);
+        assertTrue(negMouse.isUnbound());
+        assertTrue(negScan.isUnbound());
+        assertEquals(KeyCombo.UNBOUND, negMouse);
+        assertEquals(KeyCombo.UNBOUND, negScan);
+    }
+
+    @Test
+    void modifierParsingIsLocaleIndependent() {
+        Locale previous = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            assertEquals(KeyModifierKind.SHIFT, KeyModifierKind.fromName("shift"));
+            assertEquals(KeyModifierKind.ALT, KeyModifierKind.fromName("alt"));
+        } finally {
+            Locale.setDefault(previous);
+        }
+    }
+
+    @Test
+    void createModDetectionAvoidsFalsePositives() {
+        assertTrue(FamousMods.isFamousModKey("key.create.rotate", "key.categories.create"));
+        assertTrue(FamousMods.isFamousModKey("key.create.toolmenu", "cat.other"));
+        assertFalse(FamousMods.isFamousModKey("key.somemod.create_waypoint", "cat.somemod"));
     }
 }

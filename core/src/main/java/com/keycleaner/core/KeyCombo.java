@@ -34,9 +34,16 @@ public final class KeyCombo {
     private final KeyModifierKind modifier;
 
     public KeyCombo(KeyType type, int keyCode, KeyModifierKind modifier) {
-        this.type = Objects.requireNonNull(type, "type");
-        this.keyCode = keyCode;
-        this.modifier = modifier == null ? KeyModifierKind.NONE : modifier;
+        Objects.requireNonNull(type, "type");
+        if (keyCode < 0) {
+            this.type = KeyType.KEYSYM;
+            this.keyCode = UNBOUND_CODE;
+            this.modifier = KeyModifierKind.NONE;
+        } else {
+            this.type = type;
+            this.keyCode = keyCode;
+            this.modifier = modifier == null ? KeyModifierKind.NONE : modifier;
+        }
     }
 
     public static KeyCombo keyboard(int keyCode, KeyModifierKind modifier) {
@@ -77,7 +84,7 @@ public final class KeyCombo {
     }
 
     public boolean isUnbound() {
-        return type == KeyType.KEYSYM && keyCode < 0;
+        return keyCode < 0;
     }
 
     public String serialize() {

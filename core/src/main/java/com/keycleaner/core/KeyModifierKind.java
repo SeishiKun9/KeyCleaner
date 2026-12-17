@@ -1,5 +1,7 @@
 package com.keycleaner.core;
 
+import java.util.Locale;
+
 public enum KeyModifierKind {
     NONE(""),
     ALT("Alt + "),
@@ -21,7 +23,7 @@ public enum KeyModifierKind {
             return NONE;
         }
         try {
-            return valueOf(value.trim().toUpperCase());
+            return valueOf(value.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ignored) {
             return NONE;
         }

@@ -49,7 +49,7 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
     }
 
     public static void onClientTick(Minecraft mc) {
-        if (STARTUP_DONE.get() || mc.options == null) {
+        if (STARTUP_DONE.get() || mc.options == null || mc.options.keyMappings == null) {
             return;
         }
         if (STARTUP_DONE.compareAndSet(false, true)) {
@@ -68,17 +68,19 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
         return Button.builder(label, btn -> {
             var result = KeyCleanerService.runManually(PLATFORM);
             int count = result.assignments().size();
-            pendingButtonLabel = count > 0
+            Component feedback = count > 0
                     ? Component.translatable("keycleaner.button.cleaned", count)
                     : Component.translatable("keycleaner.button.no_conflicts");
             Minecraft mc = Minecraft.getInstance();
             if (screen.getClass() == KeyBindsScreen.class) {
+                pendingButtonLabel = feedback;
                 Screen parent = ((OptionsSubScreenAccessor) screen).keycleaner$getLastScreen();
                 mc.setScreen(new KeyBindsScreen(parent, mc.options));
             } else {
-                btn.setMessage(pendingButtonLabel);
-                pendingButtonLabel = null;
+                pendingButtonLabel = feedback;
+                btn.setMessage(feedback);
                 screen.resize(mc, screen.width, screen.height);
+                pendingButtonLabel = null;
             }
         }).bounds(screenWidth - 110, 6, 104, 20).build();
     }
@@ -91,12 +93,19 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
         if (rawCommand == null) {
             return false;
         }
-        String normalized = rawCommand.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        String trimmed = rawCommand.trim();
+        if (trimmed.startsWith("/")) {
+            trimmed = trimmed.substring(1).trim();
+        }
+        String normalized = trimmed.replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
         if (!"keycleaner unbind".equals(normalized)) {
             return false;
         }
-        int count = KeyCleanerService.unbindNonVanilla(PLATFORM);
         Minecraft mc = Minecraft.getInstance();
+        if (mc.options == null || mc.options.keyMappings == null) {
+            return false;
+        }
+        int count = KeyCleanerService.unbindNonVanilla(PLATFORM);
         if (mc.player != null) {
             Component msg = count > 0
                     ? Component.translatable("keycleaner.command.unbound", count)
@@ -200,20 +209,20 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
         @Override
         public void applyAssignments(List<ConflictResolver.Assignment> assignments) {
             Minecraft mc = Minecraft.getInstance();
-            Map<String, KeyMapping> byId = new HashMap<>();
-            for (KeyMapping mapping : mc.options.keyMappings) {
-                byId.putIfAbsent(mapping.getName(), mapping);
+            Map<String, KeyCombo> targetById = new HashMap<>(assignments.size());
+            for (ConflictResolver.Assignment assignment : assignments) {
+                targetById.put(assignment.keyId(), assignment.assigned());
             }
 
             FabricModifierStore.setApplyingBatch(true);
             try {
-                for (ConflictResolver.Assignment assignment : assignments) {
-                    KeyMapping mapping = byId.get(assignment.keyId());
-                    if (mapping == null) {
+                for (KeyMapping mapping : mc.options.keyMappings) {
+                    KeyCombo target = targetById.get(mapping.getName());
+                    if (target == null) {
                         continue;
                     }
-                    mapping.setKey(toInputKey(assignment.assigned()));
-                    FabricModifierStore.set(assignment.keyId(), assignment.assigned().modifier());
+                    mapping.setKey(toInputKey(target));
+                    FabricModifierStore.set(mapping.getName(), target.modifier());
                 }
                 KeyMapping.resetMapping();
                 mc.options.save();

@@ -23,14 +23,16 @@ public final class FamousMods {
             "emi",
             "journeymap",
             "xaero",
-            "create",
             "curios",
             "trinkets",
             "litematica",
+            "tweakeroo",
+            "minihud",
             "waystones",
             "jade",
             "wthit",
             "ae2",
+            "appliedenergistics2",
             "mekanism",
             "controlling",
             "iris",
@@ -38,7 +40,18 @@ public final class FamousMods {
             "voicechat",
             "plasmovoice",
             "replaymod",
-            "mousetweaks"
+            "mousetweaks",
+            "ftbchunks",
+            "ftbultimine",
+            "sophisticatedbackpacks",
+            "freecam",
+            "zoomify",
+            "origins",
+            "carryon",
+            "ars_nouveau",
+            "botania",
+            "farmersdelight",
+            "corpse"
     );
 
     private FamousMods() {}
@@ -57,14 +70,29 @@ public final class FamousMods {
     }
 
     public static boolean isFamousModKey(String keyId, String category) {
-        String combined = ((keyId == null ? "" : keyId) + " " + (category == null ? "" : category))
-                .toLowerCase(Locale.ROOT);
+        String idLower = keyId == null ? "" : keyId.toLowerCase(Locale.ROOT);
+        String catLower = category == null ? "" : category.toLowerCase(Locale.ROOT);
+        if (isCreateModIdentifier(idLower) || isCreateModIdentifier(catLower)) {
+            return true;
+        }
+        String combined = idLower + " " + catLower;
         for (String token : FAMOUS_MOD_TOKENS) {
             if (containsToken(combined, token)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean isCreateModIdentifier(String lower) {
+        // Avoid matching unrelated keys like "key.somemod.create_waypoint".
+        return lower.equals("create")
+                || lower.startsWith("key.create.")
+                || lower.startsWith("create.")
+                || lower.startsWith("category.create")
+                || lower.startsWith("key.categories.create")
+                || lower.contains(".create.")
+                || lower.contains(":create");
     }
 
     private static boolean containsToken(String text, String token) {

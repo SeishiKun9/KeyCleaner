@@ -67,17 +67,20 @@ public final class KeyPool {
             83,  // S
             87,  // W
             81,  // Q (Ctrl+Q drops full stack)
+            96,  // GRAVE_ACCENT (Alt+` OS window switcher on macOS/Linux)
             256, // ESC
             257, // ENTER (Alt+Enter fullscreen)
             258, // TAB (Alt+Tab OS switch)
             259, // BACKSPACE
+            260, // INSERT (Ctrl/Shift+Insert copy/paste)
+            261, // DELETE (Ctrl/Alt/Shift+Delete)
             280, 281, 282, 283, 284, // Locks / PrintScreen / Pause
             290, 291, 292, 293, 294, 300, // F1-F5 (Alt+F4!), F11
             340, 341, 342, 343, 344, 345, 346, 347, 348 // Modifier & menu keys
     );
 
-    // Avoid standard text-editing shortcuts (Ctrl+C/V/X/Z) in chat/search/signs.
-    private static final Set<Integer> CTRL_BLOCKED_KEYS = Set.of(67, 86, 88, 90);
+    // Avoid standard text-editing shortcuts (Ctrl+C/V/X/Y/Z) in chat/search/signs.
+    private static final Set<Integer> CTRL_BLOCKED_KEYS = Set.of(67, 86, 88, 89, 90);
 
     public record OccupiedSlot(KeyCombo combo, ConflictScope scope) {}
 

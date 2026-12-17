@@ -71,7 +71,7 @@ public final class KeyCleanerNeoForgeClient {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.options == null) {
+        if (mc.options == null || mc.options.keyMappings == null) {
             return;
         }
         if (STARTUP_DONE.compareAndSet(false, true)) {
@@ -93,16 +93,19 @@ public final class KeyCleanerNeoForgeClient {
         Button cleanButton = Button.builder(label, btn -> {
             var result = KeyCleanerService.runManually(PLATFORM);
             int count = result.assignments().size();
-            pendingButtonLabel = count > 0
+            Component feedback = count > 0
                     ? Component.translatable("keycleaner.button.cleaned", count)
                     : Component.translatable("keycleaner.button.no_conflicts");
             Minecraft mc = Minecraft.getInstance();
-            if (screen.getClass() == KeyBindsScreen.class) {
-                mc.setScreen(new KeyBindsScreen(lastParentScreen.get(), mc.options));
+            Screen parent = lastParentScreen.get();
+            if (screen.getClass() == KeyBindsScreen.class && parent != null) {
+                pendingButtonLabel = feedback;
+                mc.setScreen(new KeyBindsScreen(parent, mc.options));
             } else {
-                btn.setMessage(pendingButtonLabel);
-                pendingButtonLabel = null;
+                pendingButtonLabel = feedback;
+                btn.setMessage(feedback);
                 screen.resize(mc, screen.width, screen.height);
+                pendingButtonLabel = null;
             }
         }).bounds(screen.width - 110, 6, 104, 20).build();
 
@@ -180,16 +183,15 @@ public final class KeyCleanerNeoForgeClient {
         @Override
         public void applyAssignments(List<ConflictResolver.Assignment> assignments) {
             Minecraft mc = Minecraft.getInstance();
-            Map<String, KeyMapping> byId = new HashMap<>();
-            for (KeyMapping mapping : mc.options.keyMappings) {
-                byId.putIfAbsent(mapping.getName(), mapping);
-            }
+            Map<String, KeyCombo> targetById = new HashMap<>(assignments.size());
             for (ConflictResolver.Assignment assignment : assignments) {
-                KeyMapping mapping = byId.get(assignment.keyId());
-                if (mapping == null) {
+                targetById.put(assignment.keyId(), assignment.assigned());
+            }
+            for (KeyMapping mapping : mc.options.keyMappings) {
+                KeyCombo target = targetById.get(mapping.getName());
+                if (target == null) {
                     continue;
                 }
-                KeyCombo target = assignment.assigned();
                 mapping.setKeyModifierAndCode(toNeoModifier(target.modifier()), toInputKey(target));
             }
             KeyMapping.resetMapping();

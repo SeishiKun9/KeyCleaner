@@ -47,6 +47,11 @@ public final class ConflictResolver {
                         state.markUserLocked(entry.id());
                     }
                 }
+            } else if (state.isUserLocked(entry.id())
+                    && entry.current().equals(entry.defaultCombo())
+                    && !entry.defaultCombo().isUnbound()) {
+                // Key was reset back to its non-unbound default (e.g. Reset All after /keycleaner unbind).
+                state.clearTrackingForReset(entry.id());
             } else if (!state.isUserLocked(entry.id())
                     && !entry.current().equals(entry.defaultCombo())) {
                 state.markUserLocked(entry.id());

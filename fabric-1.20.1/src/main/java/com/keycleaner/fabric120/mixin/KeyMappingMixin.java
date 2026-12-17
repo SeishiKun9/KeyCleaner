@@ -6,7 +6,6 @@ import com.keycleaner.fabric120.KeyCleanerFabricClient;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -30,7 +29,7 @@ public abstract class KeyMappingMixin {
     private static List<KeyMapping> keycleaner$mappingsOnKey(InputConstants.Key targetKey) {
         List<KeyMapping> matches = new ArrayList<>(2);
         for (KeyMapping mapping : ALL.values()) {
-            if (((KeyMappingAccessor) mapping).keycleaner$getKey().equals(targetKey)) {
+            if (targetKey.equals(((KeyMappingAccessor) mapping).keycleaner$getKey())) {
                 matches.add(mapping);
             }
         }
@@ -52,7 +51,10 @@ public abstract class KeyMappingMixin {
 
     @Inject(method = "click", at = @At("HEAD"), cancellable = true)
     private static void keycleaner$onClick(InputConstants.Key key, CallbackInfo ci) {
-        if (key == null || key.equals(InputConstants.UNKNOWN)) {
+        if (FabricModifierStore.hasExternalModifierHandler()
+                || FabricModifierStore.isEmpty()
+                || key == null
+                || key.equals(InputConstants.UNKNOWN)) {
             return;
         }
         List<KeyMapping> onKey = keycleaner$mappingsOnKey(key);
@@ -70,7 +72,10 @@ public abstract class KeyMappingMixin {
 
     @Inject(method = "set", at = @At("HEAD"), cancellable = true)
     private static void keycleaner$onSet(InputConstants.Key key, boolean down, CallbackInfo ci) {
-        if (key == null || key.equals(InputConstants.UNKNOWN)) {
+        if (FabricModifierStore.hasExternalModifierHandler()
+                || FabricModifierStore.isEmpty()
+                || key == null
+                || key.equals(InputConstants.UNKNOWN)) {
             return;
         }
         List<KeyMapping> onKey = keycleaner$mappingsOnKey(key);
@@ -89,7 +94,11 @@ public abstract class KeyMappingMixin {
 
     @Inject(method = "matches", at = @At("RETURN"), cancellable = true)
     private void keycleaner$onMatches(int keyCode, int scanCode, CallbackInfoReturnable<Boolean> cir) {
-        if (!cir.getReturnValue()) {
+        if (!cir.getReturnValue()
+                || FabricModifierStore.hasExternalModifierHandler()
+                || FabricModifierStore.isEmpty()
+                || this.key == null
+                || this.key.equals(InputConstants.UNKNOWN)) {
             return;
         }
         List<KeyMapping> onKey = keycleaner$mappingsOnKey(this.key);
@@ -141,10 +150,12 @@ public abstract class KeyMappingMixin {
         if (FabricModifierStore.isApplyingBatch() || !KeyCleanerFabricClient.isInitialized()) {
             return;
         }
+        KeyMapping self = (KeyMapping) (Object) this;
         Minecraft mc = Minecraft.getInstance();
-        if (mc != null && mc.screen instanceof KeyBindsScreen) {
-            KeyMapping self = (KeyMapping) (Object) this;
+        if (mc != null && mc.screen != null) {
             KeyCleanerFabricClient.onManualRebind(self, newKey);
+        } else {
+            FabricModifierStore.clear(self.getName());
         }
     }
 }

@@ -39,6 +39,10 @@ public final class FabricModifierStore {
         }
     }
 
+    public static boolean isEmpty() {
+        return MODIFIERS.isEmpty();
+    }
+
     public static void clear(String keyId) {
         MODIFIERS.remove(keyId);
     }
@@ -51,26 +55,23 @@ public final class FabricModifierStore {
         applyingBatch = value;
     }
 
-    public static boolean isModifierHeld(KeyModifierKind modifier) {
-        return switch (modifier) {
-            case ALT -> Screen.hasAltDown();
-            case CTRL -> Screen.hasControlDown();
-            case SHIFT -> Screen.hasShiftDown();
-            case NONE -> true;
-        };
+    public static boolean matchesCurrentModifiers(KeyMapping target, Collection<KeyMapping> allOnSameKey) {
+        return get(target) == resolveWinningModifier(allOnSameKey);
     }
 
-    public static boolean matchesCurrentModifiers(KeyMapping target, Collection<KeyMapping> allOnSameKey) {
-        KeyModifierKind required = get(target);
-        if (required != KeyModifierKind.NONE) {
-            return isModifierHeld(required);
-        }
+    private static KeyModifierKind resolveWinningModifier(Collection<KeyMapping> allOnSameKey) {
+        boolean hasAlt = false;
+        boolean hasCtrl = false;
+        boolean hasShift = false;
         for (KeyMapping other : allOnSameKey) {
-            KeyModifierKind otherMod = get(other);
-            if (otherMod != KeyModifierKind.NONE && isModifierHeld(otherMod)) {
-                return false;
-            }
+            KeyModifierKind mod = get(other);
+            if (mod == KeyModifierKind.ALT) hasAlt = true;
+            else if (mod == KeyModifierKind.CTRL) hasCtrl = true;
+            else if (mod == KeyModifierKind.SHIFT) hasShift = true;
         }
-        return true;
+        if (hasAlt && Screen.hasAltDown()) return KeyModifierKind.ALT;
+        if (hasCtrl && Screen.hasControlDown()) return KeyModifierKind.CTRL;
+        if (hasShift && Screen.hasShiftDown()) return KeyModifierKind.SHIFT;
+        return KeyModifierKind.NONE;
     }
 }

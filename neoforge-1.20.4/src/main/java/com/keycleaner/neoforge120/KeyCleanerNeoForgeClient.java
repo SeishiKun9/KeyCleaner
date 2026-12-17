@@ -49,7 +49,7 @@ public final class KeyCleanerNeoForgeClient {
         NeoForge.EVENT_BUS.addListener(KeyCleanerNeoForgeClient::onClientTick);
         NeoForge.EVENT_BUS.addListener(KeyCleanerNeoForgeClient::onScreenInit);
         NeoForge.EVENT_BUS.addListener(KeyCleanerNeoForgeClient::onRegisterClientCommands);
-        LOGGER.info("[KeyCleaner] Loaded (NeoForge 1.20.4 universal)");
+        LOGGER.info("[KeyCleaner] Loaded (NeoForge 1.20.4)");
     }
 
     private static void onRegisterClientCommands(RegisterClientCommandsEvent event) {

@@ -13,6 +13,7 @@ import com.keycleaner.core.VanillaKeys;
 import com.keycleaner.fabric121.mixin.KeyMappingAccessor;
 import com.keycleaner.fabric121.mixin.OptionsSubScreenAccessor;
 import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -32,20 +33,19 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public final class KeyCleanerFabricClient {
+public final class KeyCleanerFabricClient implements ClientModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("KeyCleaner");
     private static final AtomicBoolean STARTUP_DONE = new AtomicBoolean(false);
     private static volatile boolean initialized = false;
     private static Component pendingButtonLabel = null;
     private static final KeybindPlatform PLATFORM = new FabricPlatform();
 
-    private KeyCleanerFabricClient() {}
-
-    public static void init() {
+    @Override
+    public void onInitializeClient() {
         FabricLoader loader = FabricLoader.getInstance();
         boolean hasAmecs = loader.isModLoaded("amecsapi") || loader.isModLoaded("amecs");
         FabricModifierStore.setExternalModifierHandler(hasAmecs);
-        LOGGER.info("[KeyCleaner] Loaded (Fabric 1.21.x universal)");
+        LOGGER.info("[KeyCleaner] Loaded (Fabric 1.21.x)");
     }
 
     public static void onClientTick(Minecraft mc) {

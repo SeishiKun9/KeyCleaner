@@ -122,7 +122,7 @@ jobs:
             fi
           done
 
-      - name: Collect module JAR
+      - name: Collect standalone JAR
         run: |
           mkdir -p dist
           find "${{ matrix.target }}/build/libs" -maxdepth 1 -name 'KeyCleaner-*.jar' \
@@ -132,53 +132,50 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: module-${{ matrix.target }}
+          name: jar-${{ matrix.target }}
           path: dist/*.jar
           retention-days: 1
 
-  merge-and-release:
+  publish-release:
     needs: [prepare-and-test, build-mods]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
       - uses: actions/download-artifact@v4
         with:
-          pattern: module-*
-          path: module-jars
+          pattern: jar-*
+          path: release-files
           merge-multiple: true
 
-      - name: Build single universal JAR
+      - name: Verify all 6 loader/version JARs
         run: |
-          if ! python3 universal/merge.py \
-            --jars-dir module-jars \
-            --version "${{ needs.prepare-and-test.outputs.version }}" \
-            --output "release/KeyCleaner-${{ needs.prepare-and-test.outputs.version }}.jar" > merge.log 2>&1; then
-            cat merge.log
-            ERR=$(tail -n 25 merge.log | tr '\r\n' ' ')
-            echo "::error title=Universal merge failed::${ERR}"
+          ls -lh release-files/
+          COUNT=$(find release-files -maxdepth 1 -name 'KeyCleaner-*.jar' | wc -l)
+          if [ "$COUNT" -ne 6 ]; then
+            echo "::error title=Missing JARs::Expected 6 standalone JARs, found $COUNT"
             exit 1
           fi
-          cat merge.log
-          ls -lh release/
 
-      - name: Publish 1-file GitHub Release
-        if: github.event_name != 'pull_request'
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          JAR_FILE="release/KeyCleaner-${{ needs.prepare-and-test.outputs.version }}.jar"
-          cat <<'EOF' > release-notes.md
-          ### 1-File Universal Download (No Extra Dependencies)
+          VER="${{ needs.prepare-and-test.outputs.version }}"
+          cat <<EOF > release-notes.md
+          ### Download — Pick the 1 `.jar` for Your Minecraft Version & Mod Loader
 
-          Download the single **KeyCleaner `.jar`** file below and drop it into `.minecraft/mods/`.
+          Each file is standalone — drop your **1 matching `.jar`** into `.minecraft/mods/` (no Fabric API or extra library mods required):
 
-          **One file works everywhere:**
-          - **Fabric** `1.20 – 1.21.1` *(no Fabric API required)*
-          - **Forge** `1.20.1` & `1.21 – 1.21.1`
-          - **NeoForge** `1.20.1`, `1.20.4`, & `1.21 – 1.21.1`
+          | Minecraft Version | Mod Loader | File to Download |
+          | --- | --- | --- |
+          | **1.20 – 1.20.4** | Fabric | \`KeyCleaner-mc1.20.1-fabric-${VER}.jar\` |
+          | **1.20.1** | Forge *(or 1.20.1 NeoForge)* | \`KeyCleaner-mc1.20.1-forge-${VER}.jar\` |
+          | **1.20.4** | NeoForge | \`KeyCleaner-mc1.20.4-neoforge-${VER}.jar\` |
+          | **1.21 – 1.21.1** | Fabric | \`KeyCleaner-mc1.21.1-fabric-${VER}.jar\` |
+          | **1.21 – 1.21.1** | Forge | \`KeyCleaner-mc1.21.1-forge-${VER}.jar\` |
+          | **1.21 – 1.21.1** | NeoForge | \`KeyCleaner-mc1.21.1-neoforge-${VER}.jar\` |
 
-          Smooth optional compatibility built in for **Controlling**, **JEI**, **REI**, **EMI**, **JourneyMap**, **Xaero's Minimap/World Map**, **Create**, **Curios/Trinkets**, **Jade**, **Amecs**, **Mouse Tweaks**, and more.
+          Run \`/keycleaner unbind\` in chat to unbind all non-vanilla keybinds, or click **Clean Keys** in the Key Binds screen to re-run conflict resolution anytime.
           EOF
 
           EXTRA_FLAGS="--latest"
@@ -187,7 +184,7 @@ jobs:
           fi
 
           gh release create "${{ needs.prepare-and-test.outputs.tag }}" \
-            "$JAR_FILE" \
+            release-files/KeyCleaner-*.jar \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "${{ needs.prepare-and-test.outputs.title }}" \

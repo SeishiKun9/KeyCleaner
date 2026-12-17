@@ -49,7 +49,7 @@ public final class KeyCleanerForgeClient {
         MinecraftForge.EVENT_BUS.addListener(KeyCleanerForgeClient::onClientTick);
         MinecraftForge.EVENT_BUS.addListener(KeyCleanerForgeClient::onScreenInit);
         MinecraftForge.EVENT_BUS.addListener(KeyCleanerForgeClient::onRegisterClientCommands);
-        LOGGER.info("[KeyCleaner] Loaded (Forge 1.21.1 universal)");
+        LOGGER.info("[KeyCleaner] Loaded (Forge 1.21.1)");
     }
 
     private static void onRegisterClientCommands(RegisterClientCommandsEvent event) {

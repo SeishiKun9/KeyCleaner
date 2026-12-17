@@ -9,7 +9,7 @@
   "environment": "client",
   "entrypoints": {
     "client": [
-      "com.keycleaner.fabric.KeyCleanerFabricBootstrap"
+      "com.keycleaner.fabric120.KeyCleanerFabricClient"
     ]
   },
   "mixins": [
@@ -19,5 +19,22 @@
     "fabricloader": ">=0.15.0",
     "minecraft": ">=1.20 <1.20.5",
     "java": ">=17"
+  },
+  "suggests": {
+    "controlling": "*",
+    "roughlyenoughitems": "*",
+    "emi": "*",
+    "jei": "*",
+    "xaerominimap": "*",
+    "xaeroworldmap": "*",
+    "journeymap": "*",
+    "modmenu": "*",
+    "trinkets": "*",
+    "jade": "*",
+    "sodium": "*",
+    "iris": "*",
+    "litematica": "*",
+    "voicechat": "*",
+    "cloth-config": "*"
   }
 }

@@ -86,21 +86,30 @@ public final class KeyCleanerFabricClient {
         return initialized;
     }
 
-    public static void onManualRebind(KeyMapping mapping) {
+    public static void onManualRebind(KeyMapping mapping, InputConstants.Key newKey) {
         FabricModifierStore.clear(mapping.getName());
         if (VanillaKeys.isVanilla(mapping.getName())) {
             return;
         }
         KeybindState state = KeyCleanerService.loadStateSafe(PLATFORM);
-        state.markUserLocked(mapping.getName());
+        boolean resetToDefault = newKey != null && newKey.equals(mapping.getDefaultKey());
+        boolean changed = resetToDefault
+                ? state.clearTrackingForReset(mapping.getName())
+                : state.markUserLocked(mapping.getName());
+        if (!changed) {
+            return;
+        }
         try {
             state.save(PLATFORM.getConfigDir());
         } catch (IOException e) {
-            LOGGER.warn("[KeyCleaner] Failed to persist manual rebind lock", e);
+            LOGGER.warn("[KeyCleaner] Failed to persist manual rebind state", e);
         }
     }
 
     private static void hydrateStoredModifiers(Minecraft client) {
+        if (FabricModifierStore.hasExternalModifierHandler()) {
+            return;
+        }
         KeybindState state = KeyCleanerService.loadStateSafe(PLATFORM);
         Map<String, KeyCombo> managed = state.allManagedCombos();
         if (managed.isEmpty()) {
@@ -113,7 +122,7 @@ public final class KeyCleanerFabricClient {
             }
             InputConstants.Key actualKey = ((KeyMappingAccessor) mapping).keycleaner$getKey();
             KeyCombo actualBase = toCombo(actualKey, KeyModifierKind.NONE);
-            if (actualBase.isMouse() == saved.isMouse() && actualBase.keyCode() == saved.keyCode()) {
+            if (actualBase.type() == saved.type() && actualBase.keyCode() == saved.keyCode()) {
                 FabricModifierStore.set(mapping.getName(), saved.modifier());
             }
         }
@@ -123,22 +132,30 @@ public final class KeyCleanerFabricClient {
         if (key == null || key.equals(InputConstants.UNKNOWN)) {
             return KeyCombo.UNBOUND;
         }
-        if (key.getType() == InputConstants.Type.MOUSE) {
-            return KeyCombo.mouse(key.getValue(), modifier);
-        }
-        return KeyCombo.keyboard(key.getValue(), modifier);
+        return switch (key.getType()) {
+            case MOUSE -> KeyCombo.mouse(key.getValue(), modifier);
+            case SCANCODE -> KeyCombo.scancode(key.getValue(), modifier);
+            case KEYSYM -> KeyCombo.keyboard(key.getValue(), modifier);
+        };
     }
 
     private static InputConstants.Key toInputKey(KeyCombo combo) {
         if (combo == null || combo.isUnbound()) {
             return InputConstants.UNKNOWN;
         }
-        return combo.isMouse()
-                ? InputConstants.Type.MOUSE.getOrCreate(combo.keyCode())
-                : InputConstants.Type.KEYSYM.getOrCreate(combo.keyCode());
+        return switch (combo.type()) {
+            case MOUSE -> InputConstants.Type.MOUSE.getOrCreate(combo.keyCode());
+            case SCANCODE -> InputConstants.Type.SCANCODE.getOrCreate(combo.keyCode());
+            case KEYSYM -> InputConstants.Type.KEYSYM.getOrCreate(combo.keyCode());
+        };
     }
 
     private static final class FabricPlatform implements KeybindPlatform {
+        @Override
+        public boolean supportsModifierCombos() {
+            return !FabricModifierStore.hasExternalModifierHandler();
+        }
+
         @Override
         public List<KeyEntry> readAllBindings() {
             Minecraft mc = Minecraft.getInstance();
@@ -165,7 +182,7 @@ public final class KeyCleanerFabricClient {
             Minecraft mc = Minecraft.getInstance();
             Map<String, KeyMapping> byId = new HashMap<>();
             for (KeyMapping mapping : mc.options.keyMappings) {
-                byId.put(mapping.getName(), mapping);
+                byId.putIfAbsent(mapping.getName(), mapping);
             }
 
             FabricModifierStore.setApplyingBatch(true);

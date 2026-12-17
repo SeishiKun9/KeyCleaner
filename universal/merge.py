@@ -4,6 +4,7 @@ Merges all 6 compiled loader/version JARs into a single universal KeyCleaner JAR
 that works across Fabric (1.20-1.21), Forge (1.20.1 & 1.21.1), and NeoForge (1.20.4 & 1.21.1).
 """
 import argparse
+import json
 import pathlib
 import struct
 import sys
@@ -170,6 +171,20 @@ def main() -> None:
             major = struct.unpack(">H", raw[6:8])[0]
             if major > 61:
                 raise RuntimeError(f"Class {name} has major version {major} > 61 (breaks Forge 1.20.1 ASM)")
+
+    for json_name in (
+        "fabric.mod.json",
+        "keycleaner-120.mixins.json",
+        "keycleaner-120-refmap.json",
+        "keycleaner-121.mixins.json",
+        "keycleaner-121-refmap.json",
+        "assets/keycleaner/lang/en_us.json",
+    ):
+        json.loads(entries[json_name].decode("utf-8"))
+
+    mods_toml = entries["META-INF/mods.toml"].decode("utf-8")
+    if "mandatory=" in mods_toml and "type=" in mods_toml:
+        raise RuntimeError("META-INF/mods.toml must not mix mandatory= and type= (breaks NeoForge 1.20.4)")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(args.output, "w", compression=zipfile.ZIP_DEFLATED) as out_zf:

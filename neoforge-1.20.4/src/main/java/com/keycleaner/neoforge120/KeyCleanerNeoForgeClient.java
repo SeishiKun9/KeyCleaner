@@ -25,6 +25,7 @@ import net.neoforged.neoforge.event.TickEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.ref.WeakReference;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -37,7 +38,7 @@ public final class KeyCleanerNeoForgeClient {
     private static final AtomicBoolean STARTUP_DONE = new AtomicBoolean(false);
     private static final KeybindPlatform PLATFORM = new NeoForgePlatform();
     private static Component pendingButtonLabel = null;
-    private static Screen lastParentScreen = null;
+    private static WeakReference<Screen> lastParentScreen = new WeakReference<>(null);
 
     private KeyCleanerNeoForgeClient() {}
 
@@ -62,7 +63,7 @@ public final class KeyCleanerNeoForgeClient {
 
     private static void onScreenInit(ScreenEvent.Init.Post event) {
         if (!(event.getScreen() instanceof KeyBindsScreen screen)) {
-            lastParentScreen = event.getScreen();
+            lastParentScreen = new WeakReference<>(event.getScreen());
             pendingButtonLabel = null;
             return;
         }
@@ -79,7 +80,7 @@ public final class KeyCleanerNeoForgeClient {
                     : Component.translatable("keycleaner.button.no_conflicts");
             Minecraft mc = Minecraft.getInstance();
             if (screen.getClass() == KeyBindsScreen.class) {
-                mc.setScreen(new KeyBindsScreen(lastParentScreen, mc.options));
+                mc.setScreen(new KeyBindsScreen(lastParentScreen.get(), mc.options));
             } else {
                 btn.setMessage(pendingButtonLabel);
                 pendingButtonLabel = null;
@@ -121,18 +122,22 @@ public final class KeyCleanerNeoForgeClient {
             return KeyCombo.UNBOUND;
         }
         KeyModifierKind mod = fromNeoModifier(modifier);
-        return key.getType() == InputConstants.Type.MOUSE
-                ? KeyCombo.mouse(key.getValue(), mod)
-                : KeyCombo.keyboard(key.getValue(), mod);
+        return switch (key.getType()) {
+            case MOUSE -> KeyCombo.mouse(key.getValue(), mod);
+            case SCANCODE -> KeyCombo.scancode(key.getValue(), mod);
+            case KEYSYM -> KeyCombo.keyboard(key.getValue(), mod);
+        };
     }
 
     private static InputConstants.Key toInputKey(KeyCombo combo) {
         if (combo == null || combo.isUnbound()) {
             return InputConstants.UNKNOWN;
         }
-        return combo.isMouse()
-                ? InputConstants.Type.MOUSE.getOrCreate(combo.keyCode())
-                : InputConstants.Type.KEYSYM.getOrCreate(combo.keyCode());
+        return switch (combo.type()) {
+            case MOUSE -> InputConstants.Type.MOUSE.getOrCreate(combo.keyCode());
+            case SCANCODE -> InputConstants.Type.SCANCODE.getOrCreate(combo.keyCode());
+            case KEYSYM -> InputConstants.Type.KEYSYM.getOrCreate(combo.keyCode());
+        };
     }
 
     private static final class NeoForgePlatform implements KeybindPlatform {
@@ -159,7 +164,7 @@ public final class KeyCleanerNeoForgeClient {
             Minecraft mc = Minecraft.getInstance();
             Map<String, KeyMapping> byId = new HashMap<>();
             for (KeyMapping mapping : mc.options.keyMappings) {
-                byId.put(mapping.getName(), mapping);
+                byId.putIfAbsent(mapping.getName(), mapping);
             }
             for (ConflictResolver.Assignment assignment : assignments) {
                 KeyMapping mapping = byId.get(assignment.keyId());

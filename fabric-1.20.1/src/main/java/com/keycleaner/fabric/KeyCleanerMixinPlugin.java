@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Activates only the matching MC 1.20 or 1.21 Fabric mixin set inside the universal JAR.
+ * Activates only the matching MC 1.20.0-1.20.4 or 1.20.5-1.21.x Fabric mixin set inside the universal JAR.
  */
 public final class KeyCleanerMixinPlugin implements IMixinConfigPlugin {
     private String mcVersion = "";
@@ -29,13 +29,25 @@ public final class KeyCleanerMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        boolean modern = usesModernOptionsLayout(mcVersion);
         if (mixinClassName.contains(".fabric120.")) {
-            return mcVersion.startsWith("1.20");
+            return !modern && mcVersion.startsWith("1.20");
         }
         if (mixinClassName.contains(".fabric121.")) {
-            return mcVersion.startsWith("1.21");
+            return modern;
         }
         return true;
+    }
+
+    // Minecraft 1.20.5+ moved OptionsSubScreen/KeyBindsScreen to HeaderAndFooterLayout.
+    static boolean usesModernOptionsLayout(String version) {
+        if (version == null) {
+            return false;
+        }
+        if (version.startsWith("1.21")) {
+            return true;
+        }
+        return version.startsWith("1.20.5") || version.startsWith("1.20.6");
     }
 
     @Override

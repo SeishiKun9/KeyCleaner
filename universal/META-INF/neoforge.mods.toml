@@ -19,7 +19,7 @@ side="CLIENT"
 [[dependencies.${mod_id}]]
 modId="minecraft"
 type="required"
-versionRange="[1.21,1.22)"
+versionRange="[1.21,1.21.2)"
 ordering="NONE"
 side="CLIENT"
 

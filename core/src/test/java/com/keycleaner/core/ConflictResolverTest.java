@@ -59,6 +59,25 @@ class ConflictResolverTest {
     }
 
     @Test
+    void resetBackToDefaultDoesNotFalselyLockManagedKey() {
+        KeybindState state = new KeybindState();
+        KeyCombo keyR = KeyCombo.keyboard(82, KeyModifierKind.NONE);
+
+        List<KeyEntry> initial = List.of(
+                new KeyEntry("key.moda.open", "cat.a", keyR, keyR, ConflictScope.UNIVERSAL, false),
+                new KeyEntry("key.modb.open", "cat.b", keyR, keyR, ConflictScope.UNIVERSAL, false)
+        );
+        var r1 = ConflictResolver.resolve(initial, state);
+        assertEquals(1, r1.assignments().size());
+
+        // Simulate clicking Reset All: both keys are back at default R.
+        var r2 = ConflictResolver.resolve(initial, state);
+        assertFalse(state.isUserLocked("key.modb.open"));
+        assertEquals(1, r2.assignments().size());
+        assertEquals("key.modb.open", r2.assignments().get(0).keyId());
+    }
+
+    @Test
     void previouslyInstalledModKeepsKeyWhenNewModIsAdded() {
         KeybindState state = new KeybindState();
         KeyCombo keyK = KeyCombo.keyboard(75, KeyModifierKind.NONE);
@@ -90,6 +109,21 @@ class ConflictResolverTest {
     }
 
     @Test
+    void scancodeKeysDoNotCollideWithSameNumericKeysym() {
+        KeybindState state = new KeybindState();
+        KeyCombo keysym48 = KeyCombo.keyboard(48, KeyModifierKind.NONE);
+        KeyCombo scancode48 = KeyCombo.scancode(48, KeyModifierKind.NONE);
+
+        var result = ConflictResolver.resolve(List.of(
+                new KeyEntry("key.mod.zero", "cat.a", keysym48, keysym48, ConflictScope.UNIVERSAL, false),
+                new KeyEntry("key.mod.intl", "cat.b", scancode48, scancode48, ConflictScope.UNIVERSAL, false)
+        ), state);
+
+        assertTrue(result.assignments().isEmpty());
+        assertEquals(scancode48, KeyCombo.parse(scancode48.serialize()));
+    }
+
+    @Test
     void unboundKeysAreLeftUntouched() {
         KeybindState state = new KeybindState();
         var result = ConflictResolver.resolve(List.of(
@@ -101,28 +135,63 @@ class ConflictResolverTest {
     }
 
     @Test
-    void fallsBackToModifierCombosWhenSingleKeysExhausted() {
+    void fallsBackToModifierCombosAndAvoidsCtrlCopyPaste() {
         KeybindState state = new KeybindState();
         KeyCombo keyR = KeyCombo.keyboard(82, KeyModifierKind.NONE);
         List<KeyEntry> entries = new ArrayList<>();
-        for (int i = 0; i < 80; i++) {
-            String id = String.format("key.mod%02d.action", i);
+        // 160 collisions forces single keys + ALT + CTRL modifier allocation.
+        for (int i = 0; i < 160; i++) {
+            String id = String.format("key.mod%03d.action", i);
             entries.add(new KeyEntry(id, "cat.pack", keyR, keyR, ConflictScope.UNIVERSAL, false));
         }
 
         var result = ConflictResolver.resolve(entries, state);
-        assertEquals(79, result.assignments().size());
+        assertEquals(159, result.assignments().size());
 
-        boolean usedAltModifier = result.assignments().stream()
+        boolean usedAlt = result.assignments().stream()
                 .anyMatch(a -> a.assigned().modifier() == KeyModifierKind.ALT);
-        assertTrue(usedAltModifier, "Expected modifier fallback once single keys are exhausted");
+        boolean usedCtrl = result.assignments().stream()
+                .anyMatch(a -> a.assigned().modifier() == KeyModifierKind.CTRL);
+        assertTrue(usedAlt, "Expected ALT fallback");
+        assertTrue(usedCtrl, "Expected CTRL fallback");
 
         Map<KeyCombo, String> finalMap = new HashMap<>();
-        finalMap.put(keyR, "key.mod00.action");
+        finalMap.put(keyR, "key.mod000.action");
         for (var a : result.assignments()) {
             assertFalse(a.assigned().isUnbound());
+            if (a.assigned().modifier() == KeyModifierKind.CTRL) {
+                int code = a.assigned().keyCode();
+                assertFalse(code == 67 || code == 86 || code == 88 || code == 90,
+                        "Should not assign Ctrl+C/V/X/Z: " + a.assigned());
+            }
             assertNull(finalMap.put(a.assigned(), a.keyId()), "Duplicate assigned combo: " + a.assigned());
         }
+    }
+
+    @Test
+    void disablesModifierFallbackWhenExternalHandlerOwnsModifiers() {
+        KeybindState state = new KeybindState();
+        KeyCombo keyR = KeyCombo.keyboard(82, KeyModifierKind.NONE);
+        List<KeyEntry> entries = new ArrayList<>();
+        for (int i = 0; i < 80; i++) {
+            entries.add(new KeyEntry(String.format("key.mod%02d", i), "cat.pack", keyR, keyR, ConflictScope.UNIVERSAL, false));
+        }
+
+        var result = ConflictResolver.resolve(entries, state, false);
+        assertTrue(result.assignments().stream().allMatch(a -> a.assigned().modifier() == KeyModifierKind.NONE));
+    }
+
+    @Test
+    void deduplicatesDuplicateKeyIdsCleanly() {
+        KeybindState state = new KeybindState();
+        KeyCombo keyR = KeyCombo.keyboard(82, KeyModifierKind.NONE);
+
+        var result = ConflictResolver.resolve(List.of(
+                new KeyEntry("key.dup.same", "cat.a", keyR, keyR, ConflictScope.UNIVERSAL, false),
+                new KeyEntry("key.dup.same", "cat.a", keyR, keyR, ConflictScope.UNIVERSAL, false)
+        ), state);
+
+        assertTrue(result.assignments().isEmpty());
     }
 
     @Test
@@ -147,15 +216,19 @@ class ConflictResolverTest {
     }
 
     @Test
-    void statePersistsAndRecoversFromCorruptJson(@TempDir Path tempDir) throws Exception {
+    void statePersistsAtomicallyAndRecoversFromCorruptJson(@TempDir Path tempDir) throws Exception {
         KeybindState state = new KeybindState();
         state.putManaged("key.mod.a", KeyCombo.keyboard(82, KeyModifierKind.ALT));
+        state.putManaged("key.mod.s", KeyCombo.scancode(48, KeyModifierKind.NONE));
         state.markUserLocked("key.mod.b");
         state.markSeen("key.mod.a");
         state.save(tempDir);
 
+        assertFalse(Files.exists(tempDir.resolve(KeybindState.FILE_NAME + ".tmp")));
+
         KeybindState reloaded = KeybindState.load(tempDir);
         assertEquals(KeyCombo.keyboard(82, KeyModifierKind.ALT), reloaded.getManaged("key.mod.a"));
+        assertEquals(KeyCombo.scancode(48, KeyModifierKind.NONE), reloaded.getManaged("key.mod.s"));
         assertTrue(reloaded.isUserLocked("key.mod.b"));
         assertTrue(reloaded.isSeen("key.mod.a"));
 

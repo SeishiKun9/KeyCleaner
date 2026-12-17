@@ -8,6 +8,10 @@ public interface KeybindPlatform {
 
     void applyAssignments(List<ConflictResolver.Assignment> assignments);
 
+    default boolean supportsModifierCombos() {
+        return true;
+    }
+
     Path getConfigDir();
 
     void logInfo(String message);

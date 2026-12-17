@@ -76,6 +76,9 @@ public final class KeyPool {
             340, 341, 342, 343, 344, 345, 346, 347, 348 // Modifier & menu keys
     );
 
+    // Avoid standard text-editing shortcuts (Ctrl+C/V/X/Z) in chat/search/signs.
+    private static final Set<Integer> CTRL_BLOCKED_KEYS = Set.of(67, 86, 88, 90);
+
     public record OccupiedSlot(KeyCombo combo, ConflictScope scope) {}
 
     private KeyPool() {}
@@ -85,11 +88,24 @@ public final class KeyPool {
             ConflictScope scope,
             List<OccupiedSlot> occupied
     ) {
+        return findFreeCombo(originalDefault, scope, occupied, true);
+    }
+
+    public static KeyCombo findFreeCombo(
+            KeyCombo originalDefault,
+            ConflictScope scope,
+            List<OccupiedSlot> occupied,
+            boolean allowModifiers
+    ) {
         for (int keyCode : SINGLE_KEY_CANDIDATES) {
             KeyCombo candidate = KeyCombo.keyboard(keyCode, KeyModifierKind.NONE);
             if (isFree(candidate, scope, occupied)) {
                 return candidate;
             }
+        }
+
+        if (!allowModifiers) {
+            return KeyCombo.UNBOUND;
         }
 
         KeyModifierKind[] modifierOrder = {
@@ -98,16 +114,17 @@ public final class KeyPool {
                 KeyModifierKind.SHIFT
         };
         for (KeyModifierKind modifier : modifierOrder) {
-            if (originalDefault != null && !originalDefault.isMouse()
+            if (originalDefault != null
+                    && originalDefault.type() == KeyCombo.KeyType.KEYSYM
                     && originalDefault.keyCode() >= 0
-                    && isSafeWithModifier(originalDefault.keyCode())) {
+                    && isSafeWithModifier(originalDefault.keyCode(), modifier)) {
                 KeyCombo memorable = KeyCombo.keyboard(originalDefault.keyCode(), modifier);
                 if (isFree(memorable, scope, occupied)) {
                     return memorable;
                 }
             }
             for (int keyCode : SINGLE_KEY_CANDIDATES) {
-                if (!isSafeWithModifier(keyCode)) {
+                if (!isSafeWithModifier(keyCode, modifier)) {
                     continue;
                 }
                 KeyCombo candidate = KeyCombo.keyboard(keyCode, modifier);
@@ -129,7 +146,16 @@ public final class KeyPool {
         return true;
     }
 
-    private static boolean isSafeWithModifier(int keyCode) {
-        return keyCode >= 32 && !MODIFIER_BLOCKED_KEYS.contains(keyCode);
+    private static boolean isSafeWithModifier(int keyCode, KeyModifierKind modifier) {
+        if (keyCode < 32 || MODIFIER_BLOCKED_KEYS.contains(keyCode)) {
+            return false;
+        }
+        if (modifier == KeyModifierKind.CTRL && CTRL_BLOCKED_KEYS.contains(keyCode)) {
+            return false;
+        }
+        if (modifier == KeyModifierKind.SHIFT && keyCode >= 48 && keyCode <= 57) {
+            return false;
+        }
+        return true;
     }
 }

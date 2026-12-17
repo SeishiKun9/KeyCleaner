@@ -7,7 +7,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Single Fabric entrypoint for the universal JAR.
- * Dispatches lazily to the 1.20 or 1.21 adapter without referencing MC classes directly.
+ * Dispatches lazily to the 1.20.0-1.20.4 or 1.20.5-1.21.x adapter without referencing MC classes directly.
  */
 public final class KeyCleanerFabricBootstrap implements ClientModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("KeyCleaner");
@@ -19,7 +19,7 @@ public final class KeyCleanerFabricBootstrap implements ClientModInitializer {
                 .map(c -> c.getMetadata().getVersion().getFriendlyString())
                 .orElse("");
 
-        String targetClass = mcVersion.startsWith("1.21")
+        String targetClass = KeyCleanerMixinPlugin.usesModernOptionsLayout(mcVersion)
                 ? "com.keycleaner.fabric121.KeyCleanerFabricClient"
                 : "com.keycleaner.fabric120.KeyCleanerFabricClient";
 

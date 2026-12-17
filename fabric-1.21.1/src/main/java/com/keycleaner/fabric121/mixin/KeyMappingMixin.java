@@ -52,6 +52,9 @@ public abstract class KeyMappingMixin {
 
     @Inject(method = "click", at = @At("HEAD"), cancellable = true)
     private static void keycleaner$onClick(InputConstants.Key key, CallbackInfo ci) {
+        if (key == null || key.equals(InputConstants.UNKNOWN)) {
+            return;
+        }
         List<KeyMapping> onKey = keycleaner$mappingsOnKey(key);
         if (!keycleaner$hasModifiedMapping(onKey)) {
             return;
@@ -67,6 +70,9 @@ public abstract class KeyMappingMixin {
 
     @Inject(method = "set", at = @At("HEAD"), cancellable = true)
     private static void keycleaner$onSet(InputConstants.Key key, boolean down, CallbackInfo ci) {
+        if (key == null || key.equals(InputConstants.UNKNOWN)) {
+            return;
+        }
         List<KeyMapping> onKey = keycleaner$mappingsOnKey(key);
         if (!keycleaner$hasModifiedMapping(onKey)) {
             return;
@@ -108,9 +114,20 @@ public abstract class KeyMappingMixin {
         }
     }
 
+    @Inject(method = "isDefault", at = @At("RETURN"), cancellable = true)
+    private void keycleaner$onIsDefault(CallbackInfoReturnable<Boolean> cir) {
+        if (!cir.getReturnValue() || FabricModifierStore.hasExternalModifierHandler()) {
+            return;
+        }
+        KeyMapping self = (KeyMapping) (Object) this;
+        if (FabricModifierStore.get(self) != KeyModifierKind.NONE) {
+            cir.setReturnValue(false);
+        }
+    }
+
     @Inject(method = "same", at = @At("RETURN"), cancellable = true)
     private void keycleaner$onSame(KeyMapping other, CallbackInfoReturnable<Boolean> cir) {
-        if (!cir.getReturnValue()) {
+        if (!cir.getReturnValue() || FabricModifierStore.hasExternalModifierHandler()) {
             return;
         }
         KeyMapping self = (KeyMapping) (Object) this;
@@ -127,7 +144,7 @@ public abstract class KeyMappingMixin {
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.screen instanceof KeyBindsScreen) {
             KeyMapping self = (KeyMapping) (Object) this;
-            KeyCleanerFabricClient.onManualRebind(self);
+            KeyCleanerFabricClient.onManualRebind(self, newKey);
         }
     }
 }

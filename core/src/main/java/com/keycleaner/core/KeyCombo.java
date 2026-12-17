@@ -3,15 +3,38 @@ package com.keycleaner.core;
 import java.util.Objects;
 
 public final class KeyCombo {
-    public static final int UNBOUND_CODE = -1;
-    public static final KeyCombo UNBOUND = new KeyCombo(false, UNBOUND_CODE, KeyModifierKind.NONE);
+    public enum KeyType {
+        KEYSYM("K"),
+        SCANCODE("S"),
+        MOUSE("M");
 
-    private final boolean mouse;
+        private final String code;
+
+        KeyType(String code) {
+            this.code = code;
+        }
+
+        public String code() {
+            return code;
+        }
+
+        public static KeyType fromCode(String raw) {
+            if ("K".equals(raw)) return KEYSYM;
+            if ("S".equals(raw)) return SCANCODE;
+            if ("M".equals(raw)) return MOUSE;
+            return null;
+        }
+    }
+
+    public static final int UNBOUND_CODE = -1;
+    public static final KeyCombo UNBOUND = new KeyCombo(KeyType.KEYSYM, UNBOUND_CODE, KeyModifierKind.NONE);
+
+    private final KeyType type;
     private final int keyCode;
     private final KeyModifierKind modifier;
 
-    public KeyCombo(boolean mouse, int keyCode, KeyModifierKind modifier) {
-        this.mouse = mouse;
+    public KeyCombo(KeyType type, int keyCode, KeyModifierKind modifier) {
+        this.type = Objects.requireNonNull(type, "type");
         this.keyCode = keyCode;
         this.modifier = modifier == null ? KeyModifierKind.NONE : modifier;
     }
@@ -20,18 +43,29 @@ public final class KeyCombo {
         if (keyCode < 0) {
             return UNBOUND;
         }
-        return new KeyCombo(false, keyCode, modifier);
+        return new KeyCombo(KeyType.KEYSYM, keyCode, modifier);
+    }
+
+    public static KeyCombo scancode(int scanCode, KeyModifierKind modifier) {
+        if (scanCode < 0) {
+            return UNBOUND;
+        }
+        return new KeyCombo(KeyType.SCANCODE, scanCode, modifier);
     }
 
     public static KeyCombo mouse(int button, KeyModifierKind modifier) {
         if (button < 0) {
             return UNBOUND;
         }
-        return new KeyCombo(true, button, modifier);
+        return new KeyCombo(KeyType.MOUSE, button, modifier);
+    }
+
+    public KeyType type() {
+        return type;
     }
 
     public boolean isMouse() {
-        return mouse;
+        return type == KeyType.MOUSE;
     }
 
     public int keyCode() {
@@ -43,14 +77,14 @@ public final class KeyCombo {
     }
 
     public boolean isUnbound() {
-        return !mouse && keyCode < 0;
+        return type == KeyType.KEYSYM && keyCode < 0;
     }
 
     public String serialize() {
         if (isUnbound()) {
             return "UNBOUND";
         }
-        return (mouse ? "M:" : "K:") + keyCode + ":" + modifier.name();
+        return type.code() + ":" + keyCode + ":" + modifier.name();
     }
 
     public static KeyCombo parse(String raw) {
@@ -65,18 +99,18 @@ public final class KeyCombo {
         if (parts.length != 3) {
             return null;
         }
-        boolean isMouse;
-        if ("M".equals(parts[0])) {
-            isMouse = true;
-        } else if ("K".equals(parts[0])) {
-            isMouse = false;
-        } else {
+        KeyType parsedType = KeyType.fromCode(parts[0]);
+        if (parsedType == null) {
             return null;
         }
         try {
             int code = Integer.parseInt(parts[1]);
             KeyModifierKind mod = KeyModifierKind.fromName(parts[2]);
-            return isMouse ? mouse(code, mod) : keyboard(code, mod);
+            return switch (parsedType) {
+                case MOUSE -> mouse(code, mod);
+                case SCANCODE -> scancode(code, mod);
+                case KEYSYM -> keyboard(code, mod);
+            };
         } catch (NumberFormatException ignored) {
             return null;
         }
@@ -86,12 +120,12 @@ public final class KeyCombo {
     public boolean equals(Object obj) {
         if (this == obj) return true;
         if (!(obj instanceof KeyCombo other)) return false;
-        return mouse == other.mouse && keyCode == other.keyCode && modifier == other.modifier;
+        return type == other.type && keyCode == other.keyCode && modifier == other.modifier;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(mouse, keyCode, modifier);
+        return Objects.hash(type, keyCode, modifier);
     }
 
     @Override

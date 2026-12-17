@@ -25,7 +25,8 @@ public final class KeyCleanerService {
         }
 
         List<KeyEntry> entries = platform.readAllBindings();
-        ConflictResolver.ResolutionResult result = ConflictResolver.resolve(entries, state);
+        ConflictResolver.ResolutionResult result = ConflictResolver.resolve(
+                entries, state, platform.supportsModifierCombos());
 
         if (!result.assignments().isEmpty()) {
             platform.applyAssignments(result.assignments());

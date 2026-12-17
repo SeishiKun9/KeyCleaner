@@ -6,8 +6,10 @@ import com.google.gson.JsonParseException;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -43,8 +45,8 @@ public final class KeybindState {
         managedBindings.put(keyId, combo.serialize());
     }
 
-    public void removeManaged(String keyId) {
-        managedBindings.remove(keyId);
+    public boolean removeManaged(String keyId) {
+        return managedBindings.remove(keyId) != null;
     }
 
     public Map<String, KeyCombo> allManagedCombos() {
@@ -62,9 +64,16 @@ public final class KeybindState {
         return userLockedKeys.contains(keyId);
     }
 
-    public void markUserLocked(String keyId) {
-        userLockedKeys.add(keyId);
-        managedBindings.remove(keyId);
+    public boolean markUserLocked(String keyId) {
+        boolean added = userLockedKeys.add(keyId);
+        boolean removed = managedBindings.remove(keyId) != null;
+        return added || removed;
+    }
+
+    public boolean clearTrackingForReset(String keyId) {
+        boolean unlocked = userLockedKeys.remove(keyId);
+        boolean unmanaged = managedBindings.remove(keyId) != null;
+        return unlocked || unmanaged;
     }
 
     public boolean isSeen(String keyId) {
@@ -97,7 +106,13 @@ public final class KeybindState {
         normalize();
         Files.createDirectories(configDir);
         Path file = configDir.resolve(FILE_NAME);
-        Files.writeString(file, GSON.toJson(this) + System.lineSeparator(), StandardCharsets.UTF_8);
+        Path tmp = configDir.resolve(FILE_NAME + ".tmp");
+        Files.writeString(tmp, GSON.toJson(this) + System.lineSeparator(), StandardCharsets.UTF_8);
+        try {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ignored) {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     private void normalize() {

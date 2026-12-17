@@ -2,7 +2,9 @@ package com.keycleaner.core;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Resolves colliding keybinds across mixed mods while preserving vanilla and user-edited keys.
@@ -16,14 +18,34 @@ public final class ConflictResolver {
     private ConflictResolver() {}
 
     public static ResolutionResult resolve(List<KeyEntry> entries, KeybindState state) {
+        return resolve(entries, state, true);
+    }
+
+    public static ResolutionResult resolve(
+            List<KeyEntry> entries,
+            KeybindState state,
+            boolean allowModifiers
+    ) {
+        // Deduplicate by key ID so misbehaving mods registering duplicate IDs don't conflict with themselves.
+        Map<String, KeyEntry> uniqueById = new LinkedHashMap<>(entries.size());
         for (KeyEntry entry : entries) {
+            uniqueById.putIfAbsent(entry.id(), entry);
+        }
+        List<KeyEntry> deduped = new ArrayList<>(uniqueById.values());
+
+        for (KeyEntry entry : deduped) {
             if (entry.vanilla()) {
                 continue;
             }
             KeyCombo managed = state.getManaged(entry.id());
             if (managed != null) {
                 if (!entry.current().equals(managed)) {
-                    state.markUserLocked(entry.id());
+                    if (entry.current().equals(entry.defaultCombo())) {
+                        // Reset back to default (e.g. Reset All): unmanage instead of falsely locking.
+                        state.removeManaged(entry.id());
+                    } else {
+                        state.markUserLocked(entry.id());
+                    }
                 }
             } else if (!state.isUserLocked(entry.id())
                     && !entry.current().equals(entry.defaultCombo())) {
@@ -31,7 +53,7 @@ public final class ConflictResolver {
             }
         }
 
-        List<KeyEntry> ordered = new ArrayList<>(entries);
+        List<KeyEntry> ordered = new ArrayList<>(deduped);
         ordered.sort(Comparator
                 .comparingInt((KeyEntry e) -> priorityRank(e, state))
                 .thenComparing(KeyEntry::category)
@@ -58,7 +80,8 @@ public final class ConflictResolver {
                 continue;
             }
 
-            KeyCombo replacement = KeyPool.findFreeCombo(entry.defaultCombo(), entry.scope(), occupied);
+            KeyCombo replacement = KeyPool.findFreeCombo(
+                    entry.defaultCombo(), entry.scope(), occupied, allowModifiers);
             assignments.add(new Assignment(entry.id(), current, replacement));
             state.putManaged(entry.id(), replacement);
             if (!replacement.isUnbound()) {
@@ -66,7 +89,7 @@ public final class ConflictResolver {
             }
         }
 
-        for (KeyEntry entry : entries) {
+        for (KeyEntry entry : deduped) {
             state.markSeen(entry.id());
         }
 

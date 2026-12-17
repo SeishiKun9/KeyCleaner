@@ -60,6 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         target:
           - fabric-1.20.1
@@ -83,13 +84,21 @@ jobs:
       - name: Build ${{ matrix.target }}
         run: |
           chmod +x gradlew
-          if ! ./gradlew -p "${{ matrix.target }}" build -Pmod_version="${{ needs.prepare-and-test.outputs.version }}" --no-daemon > build.log 2>&1; then
-            cat build.log
-            ERR=$(tail -n 25 build.log | tr '\r\n' ' ')
-            echo "::error title=Build ${{ matrix.target }} failed::${ERR}"
-            exit 1
-          fi
-          tail -n 20 build.log
+          for attempt in 1 2 3; do
+            if ./gradlew -p "${{ matrix.target }}" build -Pmod_version="${{ needs.prepare-and-test.outputs.version }}" --no-daemon > build.log 2>&1; then
+              tail -n 20 build.log
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ] && grep -qE "status code 429|Read timed out|Connection reset" build.log; then
+              echo "Transient download error on attempt $attempt, retrying in 15s..."
+              sleep 15
+            else
+              cat build.log
+              ERR=$(tail -n 25 build.log | tr '\r\n' ' ')
+              echo "::error title=Build ${{ matrix.target }} failed::${ERR}"
+              exit 1
+            fi
+          done
 
       - name: Collect module JAR
         run: |

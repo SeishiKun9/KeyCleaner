@@ -5,6 +5,10 @@ on:
     branches:
       - beta
       - main
+    tags:
+      - 'v*'
+      - '!v*-b*'
+      - '!v*-beta*'
   pull_request:
     branches:
       - beta
@@ -24,15 +28,31 @@ jobs:
       prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Compute release metadata
         id: meta
         run: |
           BASE_VER=$(grep '^mod_version=' gradle.properties | cut -d'=' -f2 | tr -d '\r')
-          if [ "${{ github.ref_name }}" = "main" ]; then
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+            VER="${TAG#v}"
+            echo "version=${VER}" >> "$GITHUB_OUTPUT"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "title=KeyCleaner ${TAG}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.ref_name }}" = "main" ]; then
+            if git rev-parse -q --verify "refs/tags/v${BASE_VER}" >/dev/null; then
+              TAG="v${BASE_VER}-b${{ github.run_number }}"
+              TITLE="KeyCleaner v${BASE_VER} (Build ${{ github.run_number }})"
+            else
+              TAG="v${BASE_VER}"
+              TITLE="KeyCleaner v${BASE_VER}"
+            fi
             echo "version=${BASE_VER}" >> "$GITHUB_OUTPUT"
-            echo "tag=v${BASE_VER}-b${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-            echo "title=KeyCleaner v${BASE_VER} (Build ${{ github.run_number }})" >> "$GITHUB_OUTPUT"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "title=${TITLE}" >> "$GITHUB_OUTPUT"
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           else
             echo "version=${BASE_VER}-beta.${{ github.run_number }}" >> "$GITHUB_OUTPUT"

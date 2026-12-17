@@ -84,13 +84,15 @@ jobs:
       - name: Build ${{ matrix.target }}
         run: |
           chmod +x gradlew
+          EXTRA_ARGS=""
           for attempt in 1 2 3; do
-            if ./gradlew -p "${{ matrix.target }}" build -Pmod_version="${{ needs.prepare-and-test.outputs.version }}" --no-daemon > build.log 2>&1; then
+            if ./gradlew -p "${{ matrix.target }}" build -Pmod_version="${{ needs.prepare-and-test.outputs.version }}" $EXTRA_ARGS --no-daemon > build.log 2>&1; then
               tail -n 20 build.log
               exit 0
             fi
             if [ "$attempt" -lt 3 ] && grep -qE "status code 429|Read timed out|Connection reset" build.log; then
-              echo "Transient download error on attempt $attempt, retrying in 15s..."
+              echo "Transient download error on attempt $attempt, retrying with --refresh-dependencies in 15s..."
+              EXTRA_ARGS="--refresh-dependencies"
               sleep 15
             else
               cat build.log

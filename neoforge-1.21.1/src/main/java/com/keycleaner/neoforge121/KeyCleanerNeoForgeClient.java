@@ -9,14 +9,17 @@ import com.keycleaner.core.KeyModifierKind;
 import com.keycleaner.core.KeybindPlatform;
 import com.keycleaner.core.VanillaKeys;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.Command;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.settings.IKeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
@@ -45,7 +48,22 @@ public final class KeyCleanerNeoForgeClient {
     public static void register() {
         NeoForge.EVENT_BUS.addListener(KeyCleanerNeoForgeClient::onClientTick);
         NeoForge.EVENT_BUS.addListener(KeyCleanerNeoForgeClient::onScreenInit);
+        NeoForge.EVENT_BUS.addListener(KeyCleanerNeoForgeClient::onRegisterClientCommands);
         LOGGER.info("[KeyCleaner] Loaded (NeoForge 1.21.1 universal)");
+    }
+
+    private static void onRegisterClientCommands(RegisterClientCommandsEvent event) {
+        event.getDispatcher().register(
+                Commands.literal("keycleaner")
+                        .then(Commands.literal("unbind").executes(ctx -> {
+                            int count = KeyCleanerService.unbindNonVanilla(PLATFORM);
+                            Component msg = count > 0
+                                    ? Component.translatable("keycleaner.command.unbound", count)
+                                    : Component.translatable("keycleaner.command.already_unbound");
+                            ctx.getSource().sendSuccess(() -> msg, false);
+                            return Command.SINGLE_SUCCESS;
+                        }))
+        );
     }
 
     private static void onClientTick(ClientTickEvent.Post event) {

@@ -96,6 +96,27 @@ public final class ConflictResolver {
         return new ResolutionResult(assignments, protectedConflicts);
     }
 
+    /**
+     * Unbinds every currently bound non-vanilla keybind while leaving all vanilla bindings intact.
+     */
+    public static List<Assignment> unbindNonVanilla(List<KeyEntry> entries, KeybindState state) {
+        Map<String, KeyEntry> uniqueById = new LinkedHashMap<>(entries.size());
+        for (KeyEntry entry : entries) {
+            uniqueById.putIfAbsent(entry.id(), entry);
+        }
+
+        List<Assignment> assignments = new ArrayList<>();
+        for (KeyEntry entry : uniqueById.values()) {
+            state.markSeen(entry.id());
+            if (entry.vanilla() || entry.current().isUnbound()) {
+                continue;
+            }
+            assignments.add(new Assignment(entry.id(), entry.current(), KeyCombo.UNBOUND));
+            state.markUserLocked(entry.id());
+        }
+        return assignments;
+    }
+
     private static int priorityRank(KeyEntry entry, KeybindState state) {
         if (entry.vanilla()) return 0;
         if (state.isUserLocked(entry.id())) return 1;

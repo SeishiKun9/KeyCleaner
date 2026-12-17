@@ -9,12 +9,15 @@ import com.keycleaner.core.KeyModifierKind;
 import com.keycleaner.core.KeybindPlatform;
 import com.keycleaner.core.VanillaKeys;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.Command;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
+import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.client.settings.IKeyConflictContext;
 import net.minecraftforge.client.settings.KeyConflictContext;
@@ -45,7 +48,22 @@ public final class KeyCleanerForgeClient {
     public static void register() {
         MinecraftForge.EVENT_BUS.addListener(KeyCleanerForgeClient::onClientTick);
         MinecraftForge.EVENT_BUS.addListener(KeyCleanerForgeClient::onScreenInit);
+        MinecraftForge.EVENT_BUS.addListener(KeyCleanerForgeClient::onRegisterClientCommands);
         LOGGER.info("[KeyCleaner] Loaded (Forge 1.20.1 universal)");
+    }
+
+    private static void onRegisterClientCommands(RegisterClientCommandsEvent event) {
+        event.getDispatcher().register(
+                Commands.literal("keycleaner")
+                        .then(Commands.literal("unbind").executes(ctx -> {
+                            int count = KeyCleanerService.unbindNonVanilla(PLATFORM);
+                            Component msg = count > 0
+                                    ? Component.translatable("keycleaner.command.unbound", count)
+                                    : Component.translatable("keycleaner.command.already_unbound");
+                            ctx.getSource().sendSuccess(() -> msg, false);
+                            return Command.SINGLE_SUCCESS;
+                        }))
+        );
     }
 
     private static void onClientTick(TickEvent.ClientTickEvent event) {

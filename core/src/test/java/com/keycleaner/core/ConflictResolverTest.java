@@ -216,6 +216,39 @@ class ConflictResolverTest {
     }
 
     @Test
+    void unbindNonVanillaUnbindsOnlyBoundModKeysAndKeepsVanilla() {
+        KeybindState state = new KeybindState();
+        KeyCombo keyW = KeyCombo.keyboard(87, KeyModifierKind.NONE);
+        KeyCombo keyR = KeyCombo.keyboard(82, KeyModifierKind.NONE);
+        KeyCombo altR = KeyCombo.keyboard(82, KeyModifierKind.ALT);
+        state.putManaged("key.mod.alt", altR);
+
+        List<KeyEntry> entries = List.of(
+                new KeyEntry("key.forward", "key.categories.movement", keyW, keyW, ConflictScope.UNIVERSAL, true),
+                new KeyEntry("key.mod.plain", "cat.mod", keyR, keyR, ConflictScope.UNIVERSAL, false),
+                new KeyEntry("key.mod.alt", "cat.mod", altR, keyR, ConflictScope.UNIVERSAL, false),
+                new KeyEntry("key.mod.already_unbound", "cat.mod", KeyCombo.UNBOUND, KeyCombo.UNBOUND, ConflictScope.UNIVERSAL, false)
+        );
+
+        var unbound = ConflictResolver.unbindNonVanilla(entries, state);
+
+        assertEquals(2, unbound.size());
+        assertTrue(unbound.stream().allMatch(a -> a.assigned().isUnbound()));
+        assertTrue(unbound.stream().noneMatch(a -> a.keyId().equals("key.forward")));
+        assertTrue(state.isUserLocked("key.mod.plain"));
+        assertTrue(state.isUserLocked("key.mod.alt"));
+        assertNull(state.getManaged("key.mod.alt"));
+
+        // Subsequent startup resolve must leave all unbound mod keys unbound.
+        List<KeyEntry> afterUnbind = List.of(
+                new KeyEntry("key.forward", "key.categories.movement", keyW, keyW, ConflictScope.UNIVERSAL, true),
+                new KeyEntry("key.mod.plain", "cat.mod", KeyCombo.UNBOUND, keyR, ConflictScope.UNIVERSAL, false),
+                new KeyEntry("key.mod.alt", "cat.mod", KeyCombo.UNBOUND, keyR, ConflictScope.UNIVERSAL, false)
+        );
+        assertTrue(ConflictResolver.resolve(afterUnbind, state).assignments().isEmpty());
+    }
+
+    @Test
     void statePersistsAtomicallyAndRecoversFromCorruptJson(@TempDir Path tempDir) throws Exception {
         KeybindState state = new KeybindState();
         state.putManaged("key.mod.a", KeyCombo.keyboard(82, KeyModifierKind.ALT));

@@ -18,6 +18,27 @@ public final class KeyCleanerService {
         return run(platform, true);
     }
 
+    public static int unbindNonVanilla(KeybindPlatform platform) {
+        KeybindState state = loadStateSafe(platform);
+        List<KeyEntry> entries = platform.readAllBindings();
+        List<ConflictResolver.Assignment> assignments = ConflictResolver.unbindNonVanilla(entries, state);
+
+        if (!assignments.isEmpty()) {
+            platform.applyAssignments(assignments);
+            platform.logInfo("[KeyCleaner] Unbound " + assignments.size() + " non-vanilla keybind(s).");
+        } else {
+            platform.logInfo("[KeyCleaner] All non-vanilla keybinds are already unbound.");
+        }
+
+        try {
+            state.save(platform.getConfigDir());
+        } catch (IOException e) {
+            platform.logWarn("[KeyCleaner] Failed to save state file", e);
+        }
+
+        return assignments.size();
+    }
+
     private static ConflictResolver.ResolutionResult run(KeybindPlatform platform, boolean manual) {
         KeybindState state = loadStateSafe(platform);
         if (!manual && !state.isAutoResolveOnStartup()) {

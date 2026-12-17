@@ -28,6 +28,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -84,6 +85,25 @@ public final class KeyCleanerFabricClient {
 
     public static boolean isInitialized() {
         return initialized;
+    }
+
+    public static boolean tryRunClientCommand(String rawCommand) {
+        if (rawCommand == null) {
+            return false;
+        }
+        String normalized = rawCommand.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        if (!"keycleaner unbind".equals(normalized)) {
+            return false;
+        }
+        int count = KeyCleanerService.unbindNonVanilla(PLATFORM);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null) {
+            Component msg = count > 0
+                    ? Component.translatable("keycleaner.command.unbound", count)
+                    : Component.translatable("keycleaner.command.already_unbound");
+            mc.player.sendSystemMessage(msg);
+        }
+        return true;
     }
 
     public static void onManualRebind(KeyMapping mapping, InputConstants.Key newKey) {

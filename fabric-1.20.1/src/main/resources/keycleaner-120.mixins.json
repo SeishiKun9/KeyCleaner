@@ -6,6 +6,7 @@
   "refmap": "keycleaner-120-refmap.json",
   "compatibilityLevel": "JAVA_17",
   "client": [
+    "ClientPacketListenerMixin",
     "KeyBindsScreenMixin",
     "KeyMappingAccessor",
     "KeyMappingMixin",

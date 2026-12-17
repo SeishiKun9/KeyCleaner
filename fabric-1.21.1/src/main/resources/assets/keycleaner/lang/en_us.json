@@ -1,5 +1,7 @@
 {
   "keycleaner.button.clean": "Clean Keys",
   "keycleaner.button.cleaned": "Cleaned %s Keys",
-  "keycleaner.button.no_conflicts": "No Conflicts"
+  "keycleaner.button.no_conflicts": "No Conflicts",
+  "keycleaner.command.unbound": "[KeyCleaner] Unbound %s non-vanilla keybind(s).",
+  "keycleaner.command.already_unbound": "[KeyCleaner] All non-vanilla keybinds are already unbound."
 }

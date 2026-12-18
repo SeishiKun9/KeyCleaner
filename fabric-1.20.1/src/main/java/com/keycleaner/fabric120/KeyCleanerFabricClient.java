@@ -9,6 +9,7 @@ import com.keycleaner.core.KeyEntry;
 import com.keycleaner.core.KeyModifierKind;
 import com.keycleaner.core.KeybindPlatform;
 import com.keycleaner.core.KeybindState;
+import com.keycleaner.core.ProfileKey;
 import com.keycleaner.core.VanillaKeys;
 import com.keycleaner.fabric120.mixin.KeyMappingAccessor;
 import com.keycleaner.fabric120.mixin.OptionsSubScreenAccessor;
@@ -20,11 +21,17 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -38,6 +45,9 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
     private static final AtomicBoolean STARTUP_DONE = new AtomicBoolean(false);
     private static volatile boolean initialized = false;
     private static Component pendingButtonLabel = null;
+    private static String activeProfileId = ProfileKey.GLOBAL;
+    private static boolean inWorld = false;
+    private static boolean wasOnKeyBindsScreen = false;
     private static final KeybindPlatform PLATFORM = new FabricPlatform();
 
     @Override
@@ -49,7 +59,7 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
     }
 
     public static void onClientTick(Minecraft mc) {
-        if (STARTUP_DONE.get() || mc.options == null || mc.options.keyMappings == null) {
+        if (mc.options == null || mc.options.keyMappings == null) {
             return;
         }
         if (STARTUP_DONE.compareAndSet(false, true)) {
@@ -57,6 +67,64 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
             initialized = true;
             KeyCleanerService.runOnStartup(PLATFORM);
         }
+        if (!initialized) {
+            return;
+        }
+        handleTickTransitions(mc);
+    }
+
+    private static void handleTickTransitions(Minecraft mc) {
+        boolean nowOnKeyBinds = mc.screen instanceof KeyBindsScreen;
+        if (wasOnKeyBindsScreen && !nowOnKeyBinds) {
+            KeyCleanerService.syncCurrentProfile(PLATFORM, activeProfileId);
+        }
+        wasOnKeyBindsScreen = nowOnKeyBinds;
+
+        boolean nowInWorld = mc.level != null;
+        if (nowInWorld) {
+            String targetProfile = resolveCurrentProfileId(mc);
+            if (!inWorld) {
+                activeProfileId = targetProfile;
+                inWorld = true;
+                KeyCleanerService.onEnterProfile(PLATFORM, targetProfile);
+            } else if (!targetProfile.equals(activeProfileId)) {
+                KeyCleanerService.onLeaveProfile(PLATFORM, activeProfileId);
+                activeProfileId = targetProfile;
+                KeyCleanerService.onEnterProfile(PLATFORM, targetProfile);
+            }
+        } else if (inWorld) {
+            KeyCleanerService.onLeaveProfile(PLATFORM, activeProfileId);
+            inWorld = false;
+            activeProfileId = ProfileKey.GLOBAL;
+        }
+    }
+
+    private static String resolveCurrentProfileId(Minecraft mc) {
+        if (mc.level == null) {
+            return ProfileKey.GLOBAL;
+        }
+        IntegratedServer singleplayer = mc.getSingleplayerServer();
+        if (singleplayer != null) {
+            Path root = singleplayer.getWorldPath(LevelResource.ROOT).normalize();
+            Path folder = root.getFileName();
+            String worldId = folder != null ? folder.toString() : singleplayer.getWorldData().getLevelName();
+            return ProfileKey.forWorld(worldId);
+        }
+        ServerData server = mc.getCurrentServer();
+        if (server != null) {
+            return ProfileKey.forServer(server.ip, server.isLan(), server.name);
+        }
+        ClientPacketListener connection = mc.getConnection();
+        if (connection != null) {
+            SocketAddress remote = connection.getConnection().getRemoteAddress();
+            if (remote instanceof InetSocketAddress inet) {
+                return ProfileKey.forServer(inet.getHostString() + ":" + inet.getPort(), false, null);
+            }
+            if (remote != null) {
+                return ProfileKey.forServer(remote.toString(), false, null);
+            }
+        }
+        return ProfileKey.GLOBAL;
     }
 
     public static Button createCleanButton(KeyBindsScreen screen, int screenWidth) {
@@ -66,7 +134,7 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
         pendingButtonLabel = null;
 
         return Button.builder(label, btn -> {
-            var result = KeyCleanerService.runManually(PLATFORM);
+            var result = KeyCleanerService.runManually(PLATFORM, activeProfileId);
             int count = result.assignments().size();
             Component feedback = count > 0
                     ? Component.translatable("keycleaner.button.cleaned", count)
@@ -105,7 +173,7 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
         if (mc.options == null || mc.options.keyMappings == null) {
             return false;
         }
-        int count = KeyCleanerService.unbindNonVanilla(PLATFORM);
+        int count = KeyCleanerService.unbindNonVanilla(PLATFORM, activeProfileId);
         if (mc.player != null) {
             Component msg = count > 0
                     ? Component.translatable("keycleaner.command.unbound", count)
@@ -117,17 +185,21 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
 
     public static void onManualRebind(KeyMapping mapping, InputConstants.Key newKey) {
         FabricModifierStore.clear(mapping.getName());
-        if (VanillaKeys.isVanilla(mapping.getName())) {
-            return;
-        }
         KeybindState state = KeyCleanerService.loadStateSafe(PLATFORM);
-        boolean resetToDefault = newKey != null && newKey.equals(mapping.getDefaultKey());
-        boolean changed = resetToDefault
-                ? state.clearTrackingForReset(mapping.getName())
-                : state.markUserLocked(mapping.getName());
+        boolean changed = false;
+        if (!VanillaKeys.isVanilla(mapping.getName())) {
+            boolean resetToDefault = newKey != null && newKey.equals(mapping.getDefaultKey());
+            changed = resetToDefault
+                    ? state.clearTrackingForReset(mapping.getName())
+                    : state.markUserLocked(mapping.getName());
+        }
+        if (state.putProfileBinding(activeProfileId, mapping.getName(), toCombo(newKey, KeyModifierKind.NONE))) {
+            changed = true;
+        }
         if (!changed) {
             return;
         }
+        state.setLastProfile(activeProfileId);
         try {
             state.save(PLATFORM.getConfigDir());
         } catch (IOException e) {
@@ -140,19 +212,24 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
             return;
         }
         KeybindState state = KeyCleanerService.loadStateSafe(PLATFORM);
-        Map<String, KeyCombo> managed = state.allManagedCombos();
-        if (managed.isEmpty()) {
+        String startupProfile = state.getLastProfile();
+        Map<String, KeyCombo> saved = state.hasProfile(startupProfile)
+                ? state.getProfileBindings(startupProfile)
+                : (state.hasProfile(ProfileKey.GLOBAL)
+                        ? state.getProfileBindings(ProfileKey.GLOBAL)
+                        : state.allManagedCombos());
+        if (saved.isEmpty()) {
             return;
         }
         for (KeyMapping mapping : client.options.keyMappings) {
-            KeyCombo saved = managed.get(mapping.getName());
-            if (saved == null || saved.modifier() == KeyModifierKind.NONE) {
+            KeyCombo combo = saved.get(mapping.getName());
+            if (combo == null || combo.modifier() == KeyModifierKind.NONE) {
                 continue;
             }
             InputConstants.Key actualKey = ((KeyMappingAccessor) mapping).keycleaner$getKey();
             KeyCombo actualBase = toCombo(actualKey, KeyModifierKind.NONE);
-            if (actualBase.type() == saved.type() && actualBase.keyCode() == saved.keyCode()) {
-                FabricModifierStore.set(mapping.getName(), saved.modifier());
+            if (actualBase.type() == combo.type() && actualBase.keyCode() == combo.keyCode()) {
+                FabricModifierStore.set(mapping.getName(), combo.modifier());
             }
         }
     }
@@ -228,6 +305,14 @@ public final class KeyCleanerFabricClient implements ClientModInitializer {
                 mc.options.save();
             } finally {
                 FabricModifierStore.setApplyingBatch(false);
+            }
+        }
+
+        @Override
+        public void saveOptions() {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.options != null) {
+                mc.options.save();
             }
         }
 

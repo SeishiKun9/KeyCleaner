@@ -12,6 +12,8 @@ public interface KeybindPlatform {
         return true;
     }
 
+    default void saveOptions() {}
+
     Path getConfigDir();
 
     void logInfo(String message);

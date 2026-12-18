@@ -12,21 +12,25 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * Persisted mod state stored in config/keycleaner.json.
- * Tracks mod-assigned keys vs user-edited keys so manual edits are never overwritten.
+ * Tracks mod-assigned keys, user-edited keys, and per-server/world keybind profiles
+ * so bindings never reset when leaving a world/server or restarting Minecraft.
  */
 public final class KeybindState {
     public static final String FILE_NAME = "keycleaner.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     private boolean autoResolveOnStartup = true;
+    private String lastProfile = ProfileKey.GLOBAL;
     private Map<String, String> managedBindings = new LinkedHashMap<>();
     private Set<String> userLockedKeys = new LinkedHashSet<>();
     private Set<String> seenKeys = new LinkedHashSet<>();
+    private Map<String, Map<String, String>> savedProfiles = new LinkedHashMap<>();
 
     public boolean isAutoResolveOnStartup() {
         return autoResolveOnStartup;
@@ -84,6 +88,56 @@ public final class KeybindState {
         seenKeys.add(keyId);
     }
 
+    public String getLastProfile() {
+        return (lastProfile == null || lastProfile.isBlank()) ? ProfileKey.GLOBAL : lastProfile;
+    }
+
+    public void setLastProfile(String profileId) {
+        this.lastProfile = normalizeProfileId(profileId);
+    }
+
+    public boolean hasProfile(String profileId) {
+        Map<String, String> map = savedProfiles.get(normalizeProfileId(profileId));
+        return map != null && !map.isEmpty();
+    }
+
+    public Map<String, KeyCombo> getProfileBindings(String profileId) {
+        Map<String, String> raw = savedProfiles.get(normalizeProfileId(profileId));
+        Map<String, KeyCombo> result = new LinkedHashMap<>();
+        if (raw == null || raw.isEmpty()) {
+            return result;
+        }
+        for (Map.Entry<String, String> entry : raw.entrySet()) {
+            KeyCombo parsed = KeyCombo.parse(entry.getValue());
+            if (parsed != null) {
+                result.put(entry.getKey(), parsed);
+            }
+        }
+        return result;
+    }
+
+    public void putProfileBindings(String profileId, List<KeyEntry> entries) {
+        String key = normalizeProfileId(profileId);
+        Map<String, String> map = savedProfiles.computeIfAbsent(key, ignored -> new LinkedHashMap<>());
+        for (KeyEntry entry : entries) {
+            map.put(entry.id(), entry.current().serialize());
+        }
+    }
+
+    public boolean putProfileBinding(String profileId, String keyId, KeyCombo combo) {
+        if (keyId == null || combo == null) {
+            return false;
+        }
+        String key = normalizeProfileId(profileId);
+        Map<String, String> map = savedProfiles.computeIfAbsent(key, ignored -> new LinkedHashMap<>());
+        String serialized = combo.serialize();
+        return !serialized.equals(map.put(keyId, serialized));
+    }
+
+    private static String normalizeProfileId(String profileId) {
+        return (profileId == null || profileId.isBlank()) ? ProfileKey.GLOBAL : profileId.trim();
+    }
+
     public static KeybindState load(Path configDir) throws IOException {
         Path file = configDir.resolve(FILE_NAME);
         if (!Files.exists(file)) {
@@ -116,6 +170,9 @@ public final class KeybindState {
     }
 
     private void normalize() {
+        if (lastProfile == null || lastProfile.isBlank()) {
+            lastProfile = ProfileKey.GLOBAL;
+        }
         if (managedBindings == null) {
             managedBindings = new LinkedHashMap<>();
         }
@@ -124,6 +181,11 @@ public final class KeybindState {
         }
         if (seenKeys == null) {
             seenKeys = new LinkedHashSet<>();
+        }
+        if (savedProfiles == null) {
+            savedProfiles = new LinkedHashMap<>();
+        } else {
+            savedProfiles.entrySet().removeIf(e -> e.getKey() == null || e.getValue() == null);
         }
     }
 }

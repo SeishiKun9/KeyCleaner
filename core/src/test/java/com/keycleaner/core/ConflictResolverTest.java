@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -324,5 +325,193 @@ class ConflictResolverTest {
         assertTrue(FamousMods.isFamousModKey("key.create.rotate", "key.categories.create"));
         assertTrue(FamousMods.isFamousModKey("key.create.toolmenu", "cat.other"));
         assertFalse(FamousMods.isFamousModKey("key.somemod.create_waypoint", "cat.somemod"));
+    }
+
+    @Test
+    void profileKeyNormalizesServerAddressesLanAndWorlds() {
+        assertEquals("server:play.example.com",
+                ProfileKey.forServer("Play.Example.COM:25565", false, "My Server"));
+        assertEquals("server:play.example.com",
+                ProfileKey.forServer("play.example.com.", false, null));
+        assertEquals("server:127.0.0.1",
+                ProfileKey.forServer("/127.0.0.1:25565", false, null));
+        assertEquals("server:play.example.com:25566",
+                ProfileKey.forServer("play.example.com:25566", false, null));
+        assertEquals("server:[2001:db8::1]",
+                ProfileKey.forServer("[2001:DB8::1]:25565", false, null));
+        assertEquals("server:[2001:db8::1]:25570",
+                ProfileKey.forServer("[2001:db8::1]:25570", false, null));
+        assertEquals("lan:alex's world",
+                ProfileKey.forServer("192.168.1.9:51423", true, "  Alex's   World "));
+        assertEquals("world:my modded survival",
+                ProfileKey.forWorld("  My  Modded Survival "));
+        assertEquals(ProfileKey.GLOBAL, ProfileKey.forServer("", false, null));
+    }
+
+    @Test
+    void cleanedKeysPersistAcrossLeaveQuitResetAndRejoinByServerAddress(@TempDir Path tempDir) {
+        KeyCombo keyR = KeyCombo.keyboard(82, KeyModifierKind.NONE);
+        KeyCombo keyW = KeyCombo.keyboard(87, KeyModifierKind.NONE);
+        FakePlatform platform = new FakePlatform(tempDir);
+        platform.register("key.forward", "key.categories.movement", keyW, true);
+        platform.register("key.moda.open", "cat.a", keyR, false);
+        platform.register("key.modb.open", "cat.b", keyR, false);
+
+        // 1. Startup cleans colliding key.modb.open -> G.
+        KeyCleanerService.runOnStartup(platform);
+        KeyCombo cleanedB = platform.getCurrent("key.modb.open");
+        assertNotEquals(keyR, cleanedB);
+
+        // 2. Join server with explicit :25565 port.
+        String serverJoin1 = ProfileKey.forServer("Play.MyServer.NET:25565", false, "MyServer");
+        KeyCleanerService.onEnterProfile(platform, serverJoin1);
+        assertEquals(cleanedB, platform.getCurrent("key.modb.open"));
+
+        // 3. Simulate a mod/client resetting keybinds back to defaults during disconnect.
+        platform.resetAllToDefaults();
+        assertEquals(keyR, platform.getCurrent("key.modb.open"));
+
+        // Leaving restores the saved profile instead of overwriting it with reset defaults.
+        int restoredOnLeave = KeyCleanerService.onLeaveProfile(platform, serverJoin1);
+        assertEquals(1, restoredOnLeave);
+        assertEquals(cleanedB, platform.getCurrent("key.modb.open"));
+
+        // 4. Simulate quitting the game and losing options.txt completely before relaunching.
+        platform.resetAllToDefaults();
+        KeyCleanerService.runOnStartup(platform);
+        assertEquals(cleanedB, platform.getCurrent("key.modb.open"));
+
+        // 5. Rejoin the same server without port (different casing/format -> same normalized key).
+        platform.resetAllToDefaults();
+        String serverJoin2 = ProfileKey.forServer("play.myserver.net", false, "MyServer");
+        assertEquals(serverJoin1, serverJoin2);
+        int restoredOnRejoin = KeyCleanerService.onEnterProfile(platform, serverJoin2);
+        assertEquals(1, restoredOnRejoin);
+        assertEquals(cleanedB, platform.getCurrent("key.modb.open"));
+    }
+
+    @Test
+    void separateServersAndWorldsMaintainDistinctSavedProfiles(@TempDir Path tempDir) {
+        KeyCombo keyR = KeyCombo.keyboard(82, KeyModifierKind.NONE);
+        KeyCombo keyW = KeyCombo.keyboard(87, KeyModifierKind.NONE);
+        KeyCombo keyJ = KeyCombo.keyboard(74, KeyModifierKind.NONE);
+        FakePlatform platform = new FakePlatform(tempDir);
+        platform.register("key.forward", "key.categories.movement", keyW, true);
+        platform.register("key.moda.open", "cat.a", keyR, false);
+        platform.register("key.modb.open", "cat.b", keyR, false);
+
+        KeyCleanerService.runOnStartup(platform);
+        KeyCombo globalB = platform.getCurrent("key.modb.open");
+
+        // Server A: unbind all non-vanilla keys.
+        String serverA = ProfileKey.forServer("pvp.example.com", false, null);
+        KeyCleanerService.onEnterProfile(platform, serverA);
+        assertEquals(2, KeyCleanerService.unbindNonVanilla(platform, serverA));
+        KeyCleanerService.onLeaveProfile(platform, serverA);
+
+        // Server B (first visit): inherits clean global profile, not Server A's unbound keys.
+        String serverB = ProfileKey.forServer("smp.example.com:25566", false, null);
+        KeyCleanerService.onEnterProfile(platform, serverB);
+        assertEquals(keyR, platform.getCurrent("key.moda.open"));
+        assertEquals(globalB, platform.getCurrent("key.modb.open"));
+
+        // Manual edit on Server B saved when closing Key Binds screen.
+        platform.setCurrent("key.modb.open", keyJ);
+        KeyCleanerService.syncCurrentProfile(platform, serverB);
+        KeyCleanerService.onLeaveProfile(platform, serverB);
+
+        // Singleplayer world also gets global baseline cleanly.
+        String world = ProfileKey.forWorld("My Survival");
+        KeyCleanerService.onEnterProfile(platform, world);
+        assertEquals(globalB, platform.getCurrent("key.modb.open"));
+        KeyCleanerService.onLeaveProfile(platform, world);
+
+        // Rejoin Server A -> restores UNBOUND; rejoin Server B -> restores manual key J.
+        KeyCleanerService.onEnterProfile(platform, serverA);
+        assertTrue(platform.getCurrent("key.moda.open").isUnbound());
+        assertTrue(platform.getCurrent("key.modb.open").isUnbound());
+        assertEquals(keyW, platform.getCurrent("key.forward"));
+        KeyCleanerService.onLeaveProfile(platform, serverA);
+
+        KeyCleanerService.onEnterProfile(platform, serverB);
+        assertEquals(keyR, platform.getCurrent("key.moda.open"));
+        assertEquals(keyJ, platform.getCurrent("key.modb.open"));
+    }
+
+    @Test
+    void upgradesLegacyStateWithoutSavedProfilesAndRestoresManagedKeys(@TempDir Path tempDir) throws Exception {
+        KeyCombo keyR = KeyCombo.keyboard(82, KeyModifierKind.NONE);
+        KeyCombo altR = KeyCombo.keyboard(82, KeyModifierKind.ALT);
+        Files.writeString(tempDir.resolve(KeybindState.FILE_NAME), """
+                {
+                  "autoResolveOnStartup": true,
+                  "managedBindings": {
+                    "key.modb.open": "K:82:ALT"
+                  },
+                  "userLockedKeys": [],
+                  "seenKeys": ["key.moda.open", "key.modb.open"]
+                }
+                """);
+
+        FakePlatform platform = new FakePlatform(tempDir);
+        platform.register("key.moda.open", "cat.a", keyR, false);
+        platform.register("key.modb.open", "cat.b", keyR, false);
+
+        KeyCleanerService.runOnStartup(platform);
+        assertEquals(altR, platform.getCurrent("key.modb.open"));
+    }
+
+    private static final class FakePlatform implements KeybindPlatform {
+        private final Path configDir;
+        private final Map<String, KeyEntry> entries = new LinkedHashMap<>();
+
+        FakePlatform(Path configDir) {
+            this.configDir = configDir;
+        }
+
+        void register(String id, String category, KeyCombo defaultCombo, boolean vanilla) {
+            entries.put(id, new KeyEntry(id, category, defaultCombo, defaultCombo, ConflictScope.UNIVERSAL, vanilla));
+        }
+
+        KeyCombo getCurrent(String id) {
+            return entries.get(id).current();
+        }
+
+        void setCurrent(String id, KeyCombo combo) {
+            KeyEntry e = entries.get(id);
+            entries.put(id, new KeyEntry(e.id(), e.category(), combo, e.defaultCombo(), e.scope(), e.vanilla()));
+        }
+
+        void resetAllToDefaults() {
+            for (String id : new ArrayList<>(entries.keySet())) {
+                KeyEntry e = entries.get(id);
+                entries.put(id, new KeyEntry(e.id(), e.category(), e.defaultCombo(), e.defaultCombo(), e.scope(), e.vanilla()));
+            }
+        }
+
+        @Override
+        public List<KeyEntry> readAllBindings() {
+            return new ArrayList<>(entries.values());
+        }
+
+        @Override
+        public void applyAssignments(List<ConflictResolver.Assignment> assignments) {
+            for (var a : assignments) {
+                if (entries.containsKey(a.keyId())) {
+                    setCurrent(a.keyId(), a.assigned());
+                }
+            }
+        }
+
+        @Override
+        public Path getConfigDir() {
+            return configDir;
+        }
+
+        @Override
+        public void logInfo(String message) {}
+
+        @Override
+        public void logWarn(String message, Throwable error) {}
     }
 }

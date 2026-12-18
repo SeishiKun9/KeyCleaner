@@ -7,6 +7,7 @@ import com.keycleaner.core.KeyCombo;
 import com.keycleaner.core.KeyEntry;
 import com.keycleaner.core.KeyModifierKind;
 import com.keycleaner.core.KeybindPlatform;
+import com.keycleaner.core.ProfileKey;
 import com.keycleaner.core.VanillaKeys;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.Command;
@@ -15,8 +16,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
@@ -29,6 +34,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.ref.WeakReference;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -43,6 +50,9 @@ public final class KeyCleanerNeoForgeClient {
     private static Component pendingButtonLabel = null;
     private static WeakReference<Screen> lastParentScreen = new WeakReference<>(null);
     private static WeakReference<Button> activeCleanButton = new WeakReference<>(null);
+    private static String activeProfileId = ProfileKey.GLOBAL;
+    private static boolean inWorld = false;
+    private static boolean wasOnKeyBindsScreen = false;
 
     private KeyCleanerNeoForgeClient() {}
 
@@ -58,7 +68,7 @@ public final class KeyCleanerNeoForgeClient {
         event.getDispatcher().register(
                 Commands.literal("keycleaner")
                         .then(Commands.literal("unbind").executes(ctx -> {
-                            int count = KeyCleanerService.unbindNonVanilla(PLATFORM);
+                            int count = KeyCleanerService.unbindNonVanilla(PLATFORM, activeProfileId);
                             Component msg = count > 0
                                     ? Component.translatable("keycleaner.command.unbound", count)
                                     : Component.translatable("keycleaner.command.already_unbound");
@@ -69,9 +79,6 @@ public final class KeyCleanerNeoForgeClient {
     }
 
     private static void onClientTick(ClientTickEvent.Post event) {
-        if (STARTUP_DONE.get()) {
-            return;
-        }
         Minecraft mc = Minecraft.getInstance();
         if (mc.options == null || mc.options.keyMappings == null) {
             return;
@@ -79,6 +86,61 @@ public final class KeyCleanerNeoForgeClient {
         if (STARTUP_DONE.compareAndSet(false, true)) {
             KeyCleanerService.runOnStartup(PLATFORM);
         }
+        handleTickTransitions(mc);
+    }
+
+    private static void handleTickTransitions(Minecraft mc) {
+        boolean nowOnKeyBinds = mc.screen instanceof KeyBindsScreen;
+        if (wasOnKeyBindsScreen && !nowOnKeyBinds) {
+            KeyCleanerService.syncCurrentProfile(PLATFORM, activeProfileId);
+        }
+        wasOnKeyBindsScreen = nowOnKeyBinds;
+
+        boolean nowInWorld = mc.level != null;
+        if (nowInWorld) {
+            String targetProfile = resolveCurrentProfileId(mc);
+            if (!inWorld) {
+                activeProfileId = targetProfile;
+                inWorld = true;
+                KeyCleanerService.onEnterProfile(PLATFORM, targetProfile);
+            } else if (!targetProfile.equals(activeProfileId)) {
+                KeyCleanerService.onLeaveProfile(PLATFORM, activeProfileId);
+                activeProfileId = targetProfile;
+                KeyCleanerService.onEnterProfile(PLATFORM, targetProfile);
+            }
+        } else if (inWorld) {
+            KeyCleanerService.onLeaveProfile(PLATFORM, activeProfileId);
+            inWorld = false;
+            activeProfileId = ProfileKey.GLOBAL;
+        }
+    }
+
+    private static String resolveCurrentProfileId(Minecraft mc) {
+        if (mc.level == null) {
+            return ProfileKey.GLOBAL;
+        }
+        IntegratedServer singleplayer = mc.getSingleplayerServer();
+        if (singleplayer != null) {
+            Path root = singleplayer.getWorldPath(LevelResource.ROOT).normalize();
+            Path folder = root.getFileName();
+            String worldId = folder != null ? folder.toString() : singleplayer.getWorldData().getLevelName();
+            return ProfileKey.forWorld(worldId);
+        }
+        ServerData server = mc.getCurrentServer();
+        if (server != null) {
+            return ProfileKey.forServer(server.ip, server.type() == ServerData.Type.LAN, server.name);
+        }
+        ClientPacketListener connection = mc.getConnection();
+        if (connection != null) {
+            SocketAddress remote = connection.getConnection().getRemoteAddress();
+            if (remote instanceof InetSocketAddress inet) {
+                return ProfileKey.forServer(inet.getHostString() + ":" + inet.getPort(), false, null);
+            }
+            if (remote != null) {
+                return ProfileKey.forServer(remote.toString(), false, null);
+            }
+        }
+        return ProfileKey.GLOBAL;
     }
 
     private static void onScreenInit(ScreenEvent.Init.Post event) {
@@ -94,7 +156,7 @@ public final class KeyCleanerNeoForgeClient {
         pendingButtonLabel = null;
 
         Button cleanButton = Button.builder(label, btn -> {
-            var result = KeyCleanerService.runManually(PLATFORM);
+            var result = KeyCleanerService.runManually(PLATFORM, activeProfileId);
             int count = result.assignments().size();
             Component feedback = count > 0
                     ? Component.translatable("keycleaner.button.cleaned", count)
@@ -210,6 +272,14 @@ public final class KeyCleanerNeoForgeClient {
             }
             KeyMapping.resetMapping();
             mc.options.save();
+        }
+
+        @Override
+        public void saveOptions() {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.options != null) {
+                mc.options.save();
+            }
         }
 
         @Override
